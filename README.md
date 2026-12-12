@@ -1,126 +1,138 @@
 # Lemonê — Gestão de Encomendas
 
-Aplicação responsiva de pedidos compartilhados, produção e pagamentos para duas pessoas. Front-end React/TypeScript com Supabase Auth, PostgreSQL, RLS e atualizações em tempo real. Não há dados fictícios: os pedidos iniciais são inseridos no banco pela migração SQL e os valores continuam em branco quando não foram informados.
+Aplicação responsiva de pedidos compartilhados, produção e pagamentos. Front-end React/TypeScript, PostgreSQL no Neon, API serverless no Vercel e autenticação do Clerk. O navegador nunca recebe a senha do banco: as consultas ao Neon são feitas pelas funções da pasta `api/`, que validam a sessão Clerk e autorizam somente os dois IDs cadastrados no servidor.
 
-## Requisitos
+## Arquitetura e serviços
 
-- Node.js 20.19+ ou 22.12+
-- Projeto Supabase
-- Dois usuários criados em **Authentication → Users** no painel Supabase
+- **Neon:** banco PostgreSQL e carga inicial.
+- **Clerk:** login das duas pessoas.
+- **Vercel:** hospedagem do front-end e API privada.
+- **Sincronização:** consulta automática ao servidor a cada 10 segundos enquanto a aba estiver aberta.
 
-## 1. Criar e configurar o Supabase
+Neon não usa Supabase Auth nem Supabase Realtime. A sincronização é periódica; uma alteração feita por uma pessoa aparece para a outra na próxima atualização.
 
-1. Acesse [supabase.com](https://supabase.com/), entre na sua conta e clique em **New project**.
-2. Escolha sua organização, dê um nome ao projeto (por exemplo, `lemone-encomendas`), crie uma senha forte para o banco e escolha a região mais próxima de vocês. Guarde a senha em um gerenciador seguro e aguarde o projeto ficar pronto.
-3. No painel do projeto, abra **SQL Editor → New query**. Abra o arquivo `supabase/migrations/20261212000000_initial_setup.sql` deste projeto, copie todo o conteúdo, cole no editor e clique em **Run**. O script cria as tabelas, índices, políticas RLS, sincronização Realtime e insere os 14 pedidos iniciais. Pode ser executado novamente sem duplicar os pedidos.
-4. Crie as duas contas em **Authentication → Users → Add user → Create new user**. Informe o e-mail e uma senha temporária forte para cada pessoa. Anote o **User UID** de cada conta. O app não oferece cadastro público.
-5. Autorize somente esses dois usuários. Em **SQL Editor**, execute o comando abaixo, trocando os dois valores pelos respectivos **User UID**:
+## Criar o banco no Neon
+
+1. Acesse [neon.com](https://neon.com/) e crie uma conta ou entre.
+2. No painel, clique em **New project**. Dê um nome como `lemone-encomendas`, escolha uma região próxima do servidor Vercel (a região `iad1` do Vercel combina com `aws-us-east-1` do Neon) e crie o projeto.
+3. Abra o **SQL Editor** do projeto. Abra `db/migrations/20261212000000_initial_setup.sql` deste repositório, copie o arquivo todo, cole no SQL Editor e execute. O script cria perfis, encomendas, produtos, pagamentos, índices e a função transacional de gravação; também importa as 14 encomendas iniciais e seus 19 itens. Pode ser executado novamente sem duplicar os pedidos.
+4. No Neon, abra **Connect** e copie a connection string PostgreSQL. Ela tem formato semelhante a:
+
+   ```text
+   postgresql://usuario:senha@ep-exemplo-pooler.region.aws.neon.tech/neondb?sslmode=require
+   ```
+
+   Guarde-a como segredo. O hostname `-pooler` é indicado para funções serverless. Nunca coloque essa string em código do navegador nem em variável com prefixo `VITE_`.
+5. Para conferir que a migração rodou, execute no SQL Editor:
 
    ```sql
-   insert into public.workspace_members (user_id)
-   values
-     ('COLE-AQUI-O-UID-DA-PRIMEIRA-CONTA'),
-     ('COLE-AQUI-O-UID-DA-SEGUNDA-CONTA')
-   on conflict (user_id) do nothing;
+   select count(*) as encomendas from public.orders;
+   select count(*) as produtos from public.order_items;
    ```
 
-6. (Opcional) Personalize os nomes dos perfis no mesmo SQL Editor, substituindo os UIDs e e-mails:
+   Resultado inicial: 14 encomendas e 19 itens.
 
-   ```sql
-   update public.profiles
-   set name = case id
-     when 'UID-DA-PRIMEIRA-CONTA' then 'Nome da primeira pessoa'
-     when 'UID-DA-SEGUNDA-CONTA' then 'Nome da segunda pessoa'
-   end
-   where id in ('UID-DA-PRIMEIRA-CONTA', 'UID-DA-SEGUNDA-CONTA');
-   ```
+Documentação oficial: [criar projeto no Neon](https://neon.com/docs/manage/projects) e [conectar pela Vercel](https://neon.com/docs/guides/vercel-overview).
 
-   Os perfis também são criados automaticamente no primeiro acesso. Se a confirmação de e-mail estiver habilitada, confirme os dois endereços antes de entrar.
-7. Em **Project Settings → API**, copie a **Project URL** e a chave pública **anon / publishable**. Você vai cadastrá-las no Vercel. Nunca use a chave `service_role` no navegador.
+## Criar o login do Clerk
 
-As políticas RLS conferem associação em `workspace_members` para ler e alterar pedidos, itens e pagamentos. O criador é gravado pelo ID autenticado e não pode ser alterado. O RPC `save_order` salva pedido, itens e pagamento parcial em uma transação. A tabela de membros não pode ser editada pelo cliente autenticado. Nunca coloque a `service_role` key no front-end.
+1. Acesse [dashboard.clerk.com](https://dashboard.clerk.com/) e crie uma aplicação para Lemonê.
+2. Ative login por e-mail e senha em **Configure → User & authentication**. Para este sistema, desative o cadastro público/self sign-up.
+3. No painel de usuários do Clerk, crie as duas contas autorizadas. Anote o **User ID** de cada uma (`user_...`).
+4. Copie a chave **Publishable key** e a chave **Secret key** da aplicação. Para publicação, use as chaves de produção; as chaves de desenvolvimento são apenas para o ambiente local.
+5. Cadastre o domínio Vercel da aplicação como domínio/origin autorizado no Clerk, se o painel solicitar. Depois de criar um domínio personalizado, cadastre-o também.
 
-## 2. Enviar somente este projeto ao GitHub
+O servidor confere o token assinado do Clerk e compara o User ID com a lista permitida em `CLERK_ALLOWED_USER_IDS`. Mesmo que outra pessoa consiga criar uma conta no Clerk, ela não acessa os pedidos sem estar explicitamente nessa lista.
 
-Este diretório está dentro de um workspace que já tem outro repositório Git. Para não enviar outros projetos junto, abra um terminal **neste diretório** (`C:\Users\patri\.copilot\chats\Lemone`) e crie um repositório independente dentro dele.
+Documentação oficial: [Clerk com React](https://clerk.com/docs/react/getting-started/quickstart) e [`verifyToken` no servidor](https://clerk.com/docs/reference/backend/verify-token).
 
-1. No GitHub, crie um repositório vazio, por exemplo `lemone-encomendas`. Não marque as opções para adicionar README, `.gitignore` ou licença.
-2. No PowerShell, execute:
+## Publicar no GitHub
 
-   ```powershell
-   cd C:\Users\patri\.copilot\chats\Lemone
-   git init -b main
-   git add .
-   git status
-   git commit -m "Initial Lemonê project"
-   git remote add origin https://github.com/SEU_USUARIO/lemone-encomendas.git
-   git push -u origin main
-   ```
+No PowerShell, dentro da pasta deste projeto:
 
-   Troque `SEU_USUARIO` pela sua conta do GitHub. Se `origin` já existir, atualize-o com `git remote set-url origin https://github.com/SEU_USUARIO/lemone-encomendas.git`.
+```powershell
+cd C:\Users\patri\.copilot\chats\Lemone
+git init -b main
+git add .
+git status
+git commit -m "Initial Lemonê project"
+git remote add origin https://github.com/SEU_USUARIO/lemone-encomendas.git
+git push -u origin main
+```
 
-O arquivo `.gitignore` exclui `.env` e `.env.local`. Antes do commit, confira `git status` e não envie chaves ou senhas.
+Antes disso, crie no GitHub um repositório vazio, sem README, licença ou `.gitignore`, e troque `SEU_USUARIO` pela sua conta. Se `origin` já existir, use `git remote set-url origin https://github.com/SEU_USUARIO/lemone-encomendas.git`.
 
-## 3. Publicar no Vercel
+O `.gitignore` exclui `.env` e `.env.local`; confira `git status` e não faça commit de senhas ou chaves.
 
-1. Entre em [vercel.com](https://vercel.com/) usando sua conta GitHub e clique em **Add New → Project**.
-2. Importe o repositório `lemone-encomendas`.
-3. Nas configurações do projeto, use **Framework Preset: Vite**, **Root Directory: `./`**, **Build Command: `npm run build`** e **Output Directory: `dist`**. O Vercel normalmente detecta esses valores automaticamente.
-4. Antes de publicar, abra **Environment Variables** e adicione:
+## Publicar na Vercel
 
-   | Nome | Valor |
+1. Entre em [vercel.com](https://vercel.com/) com sua conta GitHub, escolha **Add New → Project** e importe o repositório `lemone-encomendas`.
+2. Use **Framework: Vite**, **Build Command: `npm run build`**, **Output Directory: `dist`**. A pasta `api/` é publicada como funções Node serverless.
+3. Antes do deploy, adicione em **Settings → Environment Variables**:
+
+   | Variável | Valor |
    | --- | --- |
-   | `VITE_SUPABASE_URL` | Project URL do Supabase |
-   | `VITE_SUPABASE_ANON_KEY` | Chave pública anon / publishable do Supabase |
+   | `VITE_CLERK_PUBLISHABLE_KEY` | Publishable key do Clerk |
+   | `CLERK_SECRET_KEY` | Secret key do Clerk |
+   | `CLERK_ALLOWED_USER_IDS` | Os dois User IDs separados por vírgula |
+   | `DATABASE_URL` | Connection string do Neon |
 
-   Selecione os ambientes **Production**, **Preview** e **Development** conforme necessário. Essas são chaves públicas usadas pelo navegador; a segurança dos dados depende das políticas RLS. **Não cadastre `service_role` em nenhuma variável `VITE_*`.**
-5. Clique em **Deploy**. Ao terminar, abra o endereço `.vercel.app` e entre com uma das contas criadas no Supabase.
-6. Em um segundo navegador ou janela privativa, entre com a outra conta e confira se uma encomenda criada em uma sessão aparece na outra. Teste também edição, registro de pagamento e mudança do status para **Pronto**.
+   Marque **Production**, **Preview** e **Development** de acordo com sua necessidade. `CLERK_SECRET_KEY` e `DATABASE_URL` são segredos de servidor: não os renomeie para `VITE_*` e não os inclua no front-end.
+4. Clique em **Deploy**. Abra o domínio gerado e teste login com as duas contas, criação/edição de encomenda, pagamento e produção. Deixe os dois navegadores abertos para verificar a atualização periódica.
+5. Depois de mudar variáveis de ambiente, faça um novo deploy para que elas passem a valer.
 
-Depois de cada atualização do código, envie as alterações:
+Envie atualizações futuras ao GitHub assim:
 
 ```powershell
 git add .
-git commit -m "Describe the update"
+git commit -m "Descreva a alteração"
 git push
 ```
 
-O Vercel fará um novo deploy automaticamente. Se alterar variáveis de ambiente, faça um novo deploy para que tenham efeito.
-
 ## Executar localmente
 
-```powershell
-Copy-Item .env.example .env.local
-```
+1. Instale as dependências:
 
-Edite `.env.local` com `VITE_SUPABASE_URL` e `VITE_SUPABASE_ANON_KEY` do painel **Project Settings → API**. Depois:
+   ```powershell
+   npm install
+   ```
 
-```powershell
-npm install
-npm run dev
-```
+2. Copie `.env.example` para `.env.local` e informe as chaves de desenvolvimento do Clerk, os IDs dos dois usuários e a connection string do Neon:
 
-Para validar a versão de produção:
+   ```powershell
+   Copy-Item .env.example .env.local
+   ```
 
-```powershell
-npm run build
-npm run preview
-```
+3. Use o Vercel CLI para servir localmente tanto o front-end quanto as funções `api/`:
+
+   ```powershell
+   npx vercel dev
+   ```
+
+   No primeiro uso, entre na sua conta Vercel quando solicitado. O app local deve usar um conjunto separado de credenciais de desenvolvimento, mas pode apontar para o mesmo banco Neon se desejado.
+4. Valide o build de produção:
+
+   ```powershell
+   npm run build
+   ```
 
 ## Funcionalidades
 
-- Login individual pelo Supabase Auth e acesso compartilhado restrito aos dois membros.
-- Painel, busca, filtros de pagamento/produção, histórico, calendário e produção agrupada por entrega.
-- Criação, edição, duplicação, cancelamento e exclusão confirmada de pedidos com vários itens.
-- Pagamentos parciais com data, forma de pagamento e observação; valores ausentes ficam nulos e não são incluídos nos totais.
-- Destaque para cliente sem nome, pagamentos sem informação, data pendente/por confirmar e outros detalhes a revisar.
-- Atualizações em tempo real de pedidos, itens e pagamentos para as sessões conectadas.
-- Layout responsivo com navegação inferior em celulares.
+- Login Clerk com acesso aos pedidos restrito a duas contas autorizadas no servidor.
+- API Vercel com validação dos tokens, validação de payload e consultas parametrizadas ao Neon.
+- Criação e edição transacionais de encomendas, produtos e pagamentos parciais.
+- Dashboard, busca, filtros de pagamento/produção, calendário, produção agrupada, histórico e resumo financeiro.
+- Duplicação, cancelamento e exclusão com confirmação.
+- Atualizações automáticas a cada 10 segundos enquanto a página está visível.
 
-## Carga inicial
+## Dados iniciais
 
-Os registros são criados **no PostgreSQL**, não numa lista de demonstração no navegador. A carga inclui 14 encomendas em dezembro de 2026 e 19 itens; não inclui telefone, preços, pagamentos com valor desconhecido ou nomes não fornecidos. A banoffee paga aparece marcada no item, sem valor inventado; a encomenda de Ana Paula aparece como paga, sem total ou recebimento numérico inventado. A data do Condomínio Mateus está marcada para conferência. Os dois produtos de Vizinhas, os pedidos de Tia Claudia e Camillo são encomendas separadas pelas datas originais.
+A carga SQL inclui 14 encomendas em dezembro de 2026 e 19 itens. Não inventa preços, recebimentos, telefones nem nomes não informados. A banoffee paga é identificada no item sem valor inventado; a encomenda de Ana Paula tem pagamento marcado como pago, também sem criar um lançamento de valor fictício. O pedido do Condomínio Mateus fica sinalizado para confirmar a data. Os pedidos de Vizinhas, Tia Claudia e Camillo estão separados por data de entrega.
 
-## Testes
+## Segurança e produção
 
-Execute `npm run build` para validar TypeScript e o bundle. Para o teste de integração, autentique-se em dois navegadores com as contas autorizadas: crie uma encomenda no primeiro e confirme que aparece no outro; edite-a, registre um pagamento parcial e altere a produção para **Pronto**. A configuração deste repositório não contém credenciais Supabase, então não é possível executar uma sessão real de duas contas sem configurar o projeto.
+- O front-end recebe somente a Clerk Publishable key. `DATABASE_URL` e `CLERK_SECRET_KEY` são usados exclusivamente pelas funções da pasta `api/`.
+- Os endpoints rejeitam sessões inválidas e User IDs que não estejam em `CLERK_ALLOWED_USER_IDS`.
+- O driver Neon utiliza queries parametrizadas; o salvamento de pedido, itens e pagamento parcial é uma única função SQL transacional.
+- Nunca compartilhe ou faça commit das chaves do Clerk, da connection string do Neon ou de `.env.local`.
+- A sincronização é polling a cada 10 segundos, não uma conexão Realtime instantânea.

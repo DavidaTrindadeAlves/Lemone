@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
+import { SignIn, useAuth, useUser } from "@clerk/react";
 import {
   ArrowDownLeft, ArrowLeft, ArrowRight, Bell, CakeSlice, CalendarDays, Check,
   CheckCircle2, ChevronDown, CircleDollarSign, ClipboardList, Clock3, Coffee,
@@ -7,9 +8,8 @@ import {
   Search, Settings2, ShoppingBag, Sparkles, Trash2, TrendingUp, Users, Wallet,
   X, type LucideIcon,
 } from "lucide-react";
-import type { Session } from "@supabase/supabase-js";
-import { isSupabaseConfigured, supabase } from "./lib/supabase";
 import type { Order, OrderDraft, OrderItem, PaymentStatus, ProductionStatus, ViewName } from "./types";
+import { apiRequest } from "./lib/api";
 
 const NAV: { label: ViewName; icon: LucideIcon }[] = [
   { label: "Início", icon: LayoutDashboard },
@@ -36,6 +36,9 @@ function today() {
   const date = new Date();
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }
+function friendlyError(error: unknown) {
+  return error instanceof Error ? error.message : "Não foi possível concluir a operação. Tente novamente.";
+}
 function money(value: number | null | undefined) {
   return value == null ? "—" : new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(value);
 }
@@ -59,8 +62,8 @@ function paymentTone(status: PaymentStatus) {
 }
 
 export default function App() {
-  const [session, setSession] = useState<Session | null>(null);
-  const [authLoading, setAuthLoading] = useState(isSupabaseConfigured);
+  const { isLoaded, isSignedIn, getToken, signOut } = useAuth();
+  const { user } = useUser();
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -76,10 +79,6 @@ export default function App() {
   const [month, setMonth] = useState(() => new Date(2026, 11, 1));
   const [selectedDate, setSelectedDate] = useState("");
   const [mobileMenu, setMobileMenu] = useState(false);
-  const [authEmail, setAuthEmail] = useState("");
-  const [authPassword, setAuthPassword] = useState("");
-  const [authError, setAuthError] = useState("");
-  const [authSubmitting, setAuthSubmitting] = useState(false);
 
   const notify = useCallback((message: string) => {
     setToast(message);
@@ -87,60 +86,35 @@ export default function App() {
   }, []);
 
   const loadOrders = useCallback(async () => {
-    if (!supabase || !session) return;
+    if (!isSignedIn) return;
     setLoading(true);
-    setError("");
-    const [ordersResult, profilesResult] = await Promise.all([
-      supabase.from("orders")
-        .select("*, order_items(*), payments(*)")
-        .order("delivery_date", { ascending: true, nullsFirst: false })
-        .order("delivery_time", { ascending: true }),
-      supabase.from("profiles").select("id, name"),
-    ]);
-    if (ordersResult.error) {
-      setError(ordersResult.error.message);
-    } else if (profilesResult.error) {
-      setError(profilesResult.error.message);
-    } else {
-      const profileNames = new Map<string, string>((profilesResult.data ?? []).map((profile) => [profile.id, profile.name]));
-      setOrders((ordersResult.data ?? []).map((row) => ({
-        ...row,
-        items: row.order_items ?? [],
-        payments: row.payments ?? [],
-        creator_name: profileNames.get(row.created_by) ?? undefined,
-      })) as Order[]);
+    try {
+      const result = await apiRequest<{ orders: Order[] }>(getToken, "/api/orders");
+      setOrders(result.orders);
+      setError("");
+    } catch (loadError) {
+      setError(friendlyError(loadError));
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
-  }, [session]);
+  }, [getToken, isSignedIn]);
 
   useEffect(() => {
-    if (!supabase || !session?.user.email) return;
-    const client = supabase;
-    void client.from("profiles").upsert({
-      id: session.user.id,
-      name: session.user.user_metadata.name ?? session.user.email.split("@")[0],
-      email: session.user.email,
-    }, { onConflict: "id" }).then(({ error: profileError }) => {
-      if (profileError) setError(profileError.message);
-      else void loadOrders();
-    });
-  }, [session, loadOrders]);
+    const email = user?.primaryEmailAddress?.emailAddress;
+    if (!isSignedIn || !user || !email) return;
+    void apiRequest(getToken, "/api/profile", {
+      method: "PUT",
+      body: JSON.stringify({ name: user.fullName ?? email.split("@")[0], email }),
+    }).then(() => loadOrders()).catch((profileError: unknown) => setError(friendlyError(profileError)));
+  }, [getToken, isSignedIn, loadOrders, user]);
 
   useEffect(() => {
-    if (!supabase) { setAuthLoading(false); return; }
-    supabase.auth.getSession().then(({ data, error: sessionError }) => {
-      if (sessionError) setError(sessionError.message);
-      setSession(data.session);
-      setAuthLoading(false);
-    });
-    const { data } = supabase.auth.onAuthStateChange((_event, nextSession) => {
-      setSession(nextSession);
-      setAuthLoading(false);
-    });
-    return () => data.subscription.unsubscribe();
-  }, []);
-
-  useEffect(() => { void loadOrders(); }, [loadOrders]);
+    if (!isSignedIn) {
+      setOrders([]);
+      return;
+    }
+    void loadOrders();
+  }, [isSignedIn, loadOrders]);
 
   useEffect(() => {
     function focusOrderSearch(event: KeyboardEvent) {
@@ -154,17 +128,17 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!supabase || !session) return;
-    const client = supabase;
-    const channel = client.channel("shared-orders")
-      .on("postgres_changes", { event: "*", schema: "public", table: "orders" }, () => { void loadOrders(); })
-      .on("postgres_changes", { event: "*", schema: "public", table: "order_items" }, () => { void loadOrders(); })
-      .on("postgres_changes", { event: "*", schema: "public", table: "payments" }, () => { void loadOrders(); })
-      .subscribe((status) => {
-        if (status === "CHANNEL_ERROR") setError("A sincronização em tempo real falhou. Atualize a página para buscar os dados recentes.");
-      });
-    return () => { void client.removeChannel(channel); };
-  }, [session, loadOrders]);
+    if (!isSignedIn) return;
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === "visible") void loadOrders();
+    };
+    const intervalId = window.setInterval(refreshWhenVisible, 10_000);
+    document.addEventListener("visibilitychange", refreshWhenVisible);
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener("visibilitychange", refreshWhenVisible);
+    };
+  }, [isSignedIn, loadOrders]);
 
   const activeOrders = useMemo(() => orders.filter((order) => order.production_status !== "delivered" && order.production_status !== "cancelled"), [orders]);
   const filteredOrders = useMemo(() => orders.filter((order) => {
@@ -216,7 +190,7 @@ export default function App() {
 
   async function saveOrder(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!supabase || !session) return;
+    if (!isSignedIn) return;
     const items = draft.items.filter((item) => item.product_name.trim()).map((item) => ({
       product_name: item.product_name.trim(),
       quantity: Math.max(1, Number(item.quantity) || 1),
@@ -233,27 +207,31 @@ export default function App() {
     }
     setSaving(true);
     setError("");
-    const { error: saveError } = await supabase.rpc("save_order", {
-      p_order_id: activeOrder?.id ?? null,
-      p_customer_name: draft.customer_name.trim() || null,
-      p_customer_phone: draft.customer_phone.trim() || null,
-      p_order_date: draft.order_date || today(),
-      p_delivery_date: draft.delivery_date || null,
-      p_delivery_time: draft.delivery_time || null,
-      p_delivery_period: draft.delivery_period || null,
-      p_notes: draft.notes.trim() || null,
-      p_production_status: draft.production_status,
-      p_payment_status: draft.payment_status,
-      p_total_amount: total,
-      p_needs_confirmation: draft.needs_confirmation,
-      p_items: items,
-      p_payment_amount: paymentAmount,
-      p_payment_date: today(),
-      p_payment_method: draft.payment_method || null,
-      p_payment_note: draft.payment_note.trim() || null,
-    });
-    if (saveError) {
-      setError(saveError.message);
+    try {
+      await apiRequest(getToken, "/api/orders", {
+        method: "POST",
+        body: JSON.stringify({
+          id: activeOrder?.id ?? null,
+          customer_name: draft.customer_name.trim() || null,
+          customer_phone: draft.customer_phone.trim() || null,
+          order_date: draft.order_date || today(),
+          delivery_date: draft.delivery_date || null,
+          delivery_time: draft.delivery_time || null,
+          delivery_period: draft.delivery_period || null,
+          notes: draft.notes.trim() || null,
+          production_status: draft.production_status,
+          payment_status: draft.payment_status,
+          total_amount: total,
+          needs_confirmation: draft.needs_confirmation,
+          items,
+          payment_amount: paymentAmount,
+          payment_date: today(),
+          payment_method: draft.payment_method || null,
+          payment_note: draft.payment_note.trim() || null,
+        }),
+      });
+    } catch (saveError) {
+      setError(friendlyError(saveError));
       setSaving(false);
       return;
     }
@@ -264,44 +242,42 @@ export default function App() {
   }
 
   async function changeProduction(order: Order, status: ProductionStatus) {
-    if (!supabase) return;
-    const { error: updateError } = await supabase.from("orders").update({ production_status: status, updated_at: new Date().toISOString() }).eq("id", order.id);
-    if (updateError) setError(updateError.message);
-    else { notify(`Produção atualizada: ${STATUS[status]}.`); await loadOrders(); }
+    try {
+      await apiRequest(getToken, `/api/orders?id=${encodeURIComponent(order.id)}`, {
+        method: "PATCH",
+        body: JSON.stringify({ production_status: status }),
+      });
+      notify(`Produção atualizada: ${STATUS[status]}.`);
+      await loadOrders();
+    } catch (updateError) {
+      setError(friendlyError(updateError));
+    }
   }
 
   async function deleteOrder() {
-    if (!activeOrder || !supabase) return;
-    const { error: deleteError } = await supabase.from("orders").delete().eq("id", activeOrder.id);
-    if (deleteError) { setError(deleteError.message); return; }
-    setModal(null);
-    setActiveOrder(null);
-    notify("Encomenda excluída.");
-    await loadOrders();
+    if (!activeOrder) return;
+    try {
+      await apiRequest(getToken, `/api/orders?id=${encodeURIComponent(activeOrder.id)}`, { method: "DELETE" });
+      setModal(null);
+      setActiveOrder(null);
+      notify("Encomenda excluída.");
+      await loadOrders();
+    } catch (deleteError) {
+      setError(friendlyError(deleteError));
+    }
   }
 
   async function cancelOrder(order: Order) {
-    if (!supabase) return;
-    const { error: updateError } = await supabase.from("orders").update({ production_status: "cancelled", updated_at: new Date().toISOString() }).eq("id", order.id);
-    if (updateError) setError(updateError.message);
-    else { notify("Encomenda cancelada."); await loadOrders(); }
-  }
-
-  async function signIn(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!supabase) return;
-    setAuthSubmitting(true);
-    setAuthError("");
-    const { error: loginError } = await supabase.auth.signInWithPassword({ email: authEmail, password: authPassword });
-    if (loginError) setAuthError(loginError.message);
-    setAuthSubmitting(false);
-  }
-
-  async function signOut() {
-    if (!supabase) return;
-    const { error: logoutError } = await supabase.auth.signOut();
-    if (logoutError) setError(logoutError.message);
-    else { setOrders([]); setView("Início"); }
+    try {
+      await apiRequest(getToken, `/api/orders?id=${encodeURIComponent(order.id)}`, {
+        method: "PATCH",
+        body: JSON.stringify({ production_status: "cancelled" }),
+      });
+      notify("Encomenda cancelada.");
+      await loadOrders();
+    } catch (updateError) {
+      setError(friendlyError(updateError));
+    }
   }
 
   function selectView(next: ViewName) {
@@ -310,15 +286,11 @@ export default function App() {
     setError("");
   }
 
-  if (!isSupabaseConfigured) return <SetupScreen />;
-  if (authLoading) return <div className="loading-screen"><Logo /><span>Preparando seu espaço...</span></div>;
-  if (!session) return (
+  if (!isLoaded) return <div className="loading-screen"><Logo /><span>Preparando seu espaço...</span></div>;
+  if (!isSignedIn) return (
     <main className="login-shell">
       <div className="login-art"><div className="login-art-glow" /><div className="login-art-content"><span className="eyebrow">feito com carinho, organizado com leveza</span><h1>Seu trabalho<br />floresce aqui.</h1><p>Encomendas em harmonia, para que vocês possam focar no que fazem de melhor.</p><div className="login-art-stamp"><CakeSlice size={20} /><span>pequenos detalhes,<br />grandes momentos</span></div></div><div className="login-leaf leaf-one">✳</div><div className="login-leaf leaf-two">✽</div></div>
-      <section className="login-panel"><Logo /><div className="login-form-wrap"><span className="eyebrow">BEM-VINDA(O) DE VOLTA</span><h2>Entre na sua conta</h2><p className="muted">Acesse o espaço compartilhado da Lemonê.</p>
-        <form className="form-stack" onSubmit={(event) => void signIn(event)}><label>E-mail<input type="email" autoComplete="email" required value={authEmail} onChange={(event) => setAuthEmail(event.target.value)} placeholder="seu@email.com" /></label><label>Senha<input type="password" autoComplete="current-password" required value={authPassword} onChange={(event) => setAuthPassword(event.target.value)} placeholder="Sua senha" /></label>{authError && <p className="error-text">{authError}</p>}<button className="primary-button full-button" disabled={authSubmitting}>{authSubmitting ? "Entrando..." : "Entrar"}<ArrowRight size={17} /></button></form>
-        <div className="login-foot"><span>Seu cantinho doce, sempre em dia.</span><Sparkles size={16} /></div>
-      </div></section>
+      <section className="login-panel"><Logo /><div className="login-form-wrap"><span className="eyebrow">BEM-VINDA(O) DE VOLTA</span><h2>Entre na sua conta</h2><p className="muted">Acesse o espaço compartilhado da Lemonê.</p><div className="clerk-signin"><SignIn routing="hash" /></div><div className="login-foot"><span>Seu cantinho doce, sempre em dia.</span><Sparkles size={16} /></div></div></section>
     </main>
   );
 
@@ -330,11 +302,11 @@ export default function App() {
         <nav className="side-nav">{NAV.map(({ label, icon: Icon }) => <button key={label} className={`nav-link ${view === label ? "nav-active" : ""}`} onClick={() => selectView(label)}><Icon size={18} strokeWidth={1.8} /><span>{label}</span>{label === "Encomendas" && <span className="nav-count">{orders.length}</span>}</button>)}</nav>
         <div className="sidebar-spacer" />
         <button className="help-card" onClick={() => selectView("Encomendas")}><span className="help-icon"><Sparkles size={17} /></span><span><b>Um detalhe especial</b><small>{reviewOrders.length} encomenda(s) para conferir</small></span><ArrowRight size={15} /></button>
-        <div className="profile-row"><div className="avatar">{(session.user.email?.[0] ?? "L").toUpperCase()}</div><div className="profile-info"><b>{session.user.user_metadata?.name ?? session.user.email?.split("@")[0]}</b><span>{session.user.email}</span></div><button className="icon-button logout-button" title="Sair" onClick={() => void signOut()}><LogOut size={17} /></button></div>
+        <div className="profile-row"><div className="avatar">{(user?.firstName?.[0] ?? user?.primaryEmailAddress?.emailAddress?.[0] ?? "L").toUpperCase()}</div><div className="profile-info"><b>{user?.fullName ?? user?.primaryEmailAddress?.emailAddress?.split("@")[0]}</b><span>{user?.primaryEmailAddress?.emailAddress}</span></div><button className="icon-button logout-button" title="Sair" onClick={() => void signOut()}><LogOut size={17} /></button></div>
       </aside>
       {mobileMenu && <button className="mobile-backdrop" onClick={() => setMobileMenu(false)} aria-label="Fechar menu" />}
       <main className="main-content">
-        <header className="topbar"><button className="mobile-menu-button icon-button" onClick={() => setMobileMenu((open) => !open)} aria-label="Abrir menu"><Menu size={21} /></button><div className="breadcrumb"><span>Workspace</span><span className="crumb-slash">/</span><b>{view}</b></div><div className="topbar-right"><span className="today-chip"><span className="online-dot" /> Espaço sincronizado</span><button className="icon-button notification-button" title="Conferir informações" onClick={() => selectView("Encomendas")}><Bell size={18} />{reviewOrders.length > 0 && <i />}</button><div className="avatar small-avatar">{(session.user.email?.[0] ?? "L").toUpperCase()}</div></div></header>
+        <header className="topbar"><button className="mobile-menu-button icon-button" onClick={() => setMobileMenu((open) => !open)} aria-label="Abrir menu"><Menu size={21} /></button><div className="breadcrumb"><span>Workspace</span><span className="crumb-slash">/</span><b>{view}</b></div><div className="topbar-right"><span className="today-chip"><span className="online-dot" /> Atualização a cada 10 s</span><button className="icon-button notification-button" title="Conferir informações" onClick={() => selectView("Encomendas")}><Bell size={18} />{reviewOrders.length > 0 && <i />}</button><div className="avatar small-avatar">{(user?.firstName?.[0] ?? user?.primaryEmailAddress?.emailAddress?.[0] ?? "L").toUpperCase()}</div></div></header>
         <div className="page-wrap">
           {error && <div className="error-banner"><span>{error}</span><button onClick={() => setError("")} aria-label="Fechar"><X size={17} /></button></div>}
           {loading && <div className="sync-indicator"><span className="spinner" /> Sincronizando encomendas...</div>}
@@ -356,8 +328,8 @@ function Logo() {
   return <div className="brand"><div className="brand-mark"><span>l</span><i>✳</i></div><div><div className="brand-name">Lemonê</div><div className="brand-subtitle">Gestão de Encomendas</div></div></div>;
 }
 
-function SetupScreen() {
-  return <main className="setup-shell"><div className="setup-card"><Logo /><div className="setup-mark"><Settings2 size={25} /></div><h1>Vamos preparar seu espaço</h1><p>Para conectar o painel seguro às encomendas compartilhadas, configure as credenciais do seu projeto Supabase.</p><ol><li>Copie <code>.env.example</code> para <code>.env.local</code>.</li><li>Informe a URL do projeto e a chave pública (anon) do Supabase.</li><li>Execute o script <code>supabase/migrations/20261212000000_initial_setup.sql</code> no SQL Editor do Supabase e autorize os dois usuários.</li></ol><div className="setup-alert"><span>As credenciais ainda não estão configuradas.</span><small>Nenhum dado de demonstração é exibido ou salvo neste painel.</small></div><p className="setup-foot">Instruções detalhadas no <b>README.md</b>.</p></div></main>;
+export function SetupScreen() {
+  return <main className="setup-shell"><div className="setup-card"><Logo /><div className="setup-mark"><Settings2 size={25} /></div><h1>Vamos preparar seu espaço</h1><p>Configure a chave pública do Clerk para habilitar o login e o banco Neon para conectar as encomendas compartilhadas.</p><ol><li>Copie <code>.env.example</code> para <code>.env.local</code>.</li><li>Configure as chaves do Clerk, os IDs dos dois usuários e a URL do banco Neon.</li><li>Execute <code>db/migrations/20261212000000_initial_setup.sql</code> no Neon SQL Editor.</li></ol><div className="setup-alert"><span>As credenciais ainda não estão configuradas.</span><small>Nenhum dado de demonstração é exibido ou salvo neste painel.</small></div><p className="setup-foot">Instruções detalhadas no <b>README.md</b>.</p></div></main>;
 }
 
 interface DashboardProps {

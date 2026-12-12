@@ -31,7 +31,7 @@ export interface Order {
   production_status: ProductionStatus;
   payment_status: PaymentStatus;
   total_amount: number | null;
-  created_by: string;
+  created_by: string | null;
   created_at: string;
   updated_at: string;
   needs_confirmation: boolean;
