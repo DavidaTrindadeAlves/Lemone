@@ -4,6 +4,10 @@ import type { ApiRequest, ApiResponse } from "../server/api.js";
 
 const paymentStatuses = ["pending", "partial", "paid", "not_informed"] as const;
 const productionStatuses = ["to_do", "in_progress", "ready", "delivered", "cancelled"] as const;
+const deliveryTimeSchema = z.string()
+  .regex(/^([01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/)
+  .transform((value) => value.slice(0, 5))
+  .nullable();
 const itemSchema = z.object({
   product_name: z.string().trim().min(1).max(200),
   quantity: z.number().int().positive(),
@@ -16,7 +20,7 @@ const saveSchema = z.object({
   customer_phone: z.string().trim().max(50).nullable(),
   order_date: z.iso.date(),
   delivery_date: z.iso.date().nullable(),
-  delivery_time: z.string().regex(/^\d{2}:\d{2}$/).nullable(),
+  delivery_time: deliveryTimeSchema,
   delivery_period: z.string().trim().max(60).nullable(),
   notes: z.string().trim().max(5000).nullable(),
   production_status: z.enum(productionStatuses),
@@ -46,7 +50,7 @@ export default async function handler(request: ApiRequest, response: ApiResponse
           orders.customer_phone,
           orders.order_date::text as order_date,
           orders.delivery_date::text as delivery_date,
-          orders.delivery_time::text as delivery_time,
+          to_char(orders.delivery_time, 'HH24:MI') as delivery_time,
           orders.delivery_period,
           orders.notes,
           orders.production_status,
