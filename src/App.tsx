@@ -44,7 +44,11 @@ function money(value: number | null | undefined) {
 }
 function dateLabel(value: string | null, options?: Intl.DateTimeFormatOptions) {
   if (!value) return "Data a confirmar";
-  return new Intl.DateTimeFormat("pt-BR", options ?? { day: "2-digit", month: "short", year: "numeric" }).format(new Date(`${value}T12:00:00`));
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(value)
+    ? new Date(`${value}T12:00:00`)
+    : new Date(value);
+  if (Number.isNaN(date.getTime())) return "Data inválida";
+  return new Intl.DateTimeFormat("pt-BR", options ?? { day: "2-digit", month: "short", year: "numeric" }).format(date);
 }
 function orderItems(order: Order) {
   return order.items.map((item) => `${item.quantity} ${item.product_name}${item.item_payment_status === "paid" ? " · pago" : ""}`).join(", ");

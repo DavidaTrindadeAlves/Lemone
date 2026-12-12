@@ -40,7 +40,22 @@ export default async function handler(request: ApiRequest, response: ApiResponse
     if (request.method === "GET") {
       const orders = await sql`
         select
-          orders.*,
+          orders.id,
+          orders.seed_key,
+          orders.customer_name,
+          orders.customer_phone,
+          orders.order_date::text as order_date,
+          orders.delivery_date::text as delivery_date,
+          orders.delivery_time::text as delivery_time,
+          orders.delivery_period,
+          orders.notes,
+          orders.production_status,
+          orders.payment_status,
+          orders.total_amount,
+          orders.needs_confirmation,
+          orders.created_by,
+          orders.created_at,
+          orders.updated_at,
           profiles.name as creator_name,
           coalesce((
             select json_agg(json_build_object(
