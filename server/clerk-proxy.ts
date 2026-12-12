@@ -4,6 +4,7 @@ import type { ApiRequest, ApiResponse } from "./api.js";
 
 const apiPath = "/api/clerk-proxy";
 const proxyPath = "/__clerk";
+const proxyPathParam = "clerkProxyPath";
 const allowedMethods = new Set(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]);
 
 async function readBody(request: ApiRequest): Promise<Buffer> {
@@ -25,19 +26,27 @@ function getProxyRequestUrl(request: ApiRequest): URL {
   const protocol = getHeader(request.headers["x-forwarded-proto"]) ?? "https";
   const incomingUrl = new URL(request.url ?? "/", `${protocol}://${host}`);
   const incomingPath = incomingUrl.pathname;
-  const suffix = incomingPath.startsWith(`${apiPath}/`)
-    ? incomingPath.slice(apiPath.length)
-    : incomingPath === apiPath
-      ? ""
+  const suffix = incomingPath === apiPath
+    ? getProxyPathSuffix(request.query[proxyPathParam])
+    : incomingPath.startsWith(`${apiPath}/`)
+      ? incomingPath.slice(apiPath.length)
       : incomingPath === proxyPath || incomingPath.startsWith(`${proxyPath}/`)
         ? incomingPath.slice(proxyPath.length)
         : null;
 
   if (suffix === null) throw new Error("Request path does not match the Clerk proxy");
 
+  incomingUrl.searchParams.delete(proxyPathParam);
   const forwardedUrl = new URL(`${proxyPath}${suffix}`, incomingUrl.origin);
   forwardedUrl.search = incomingUrl.search;
   return forwardedUrl;
+}
+
+function getProxyPathSuffix(value: string | string[] | undefined): string {
+  const path = Array.isArray(value) ? value.join("/") : value;
+  if (!path) return "";
+  const segments = path.replace(/^\/+/, "").split("/");
+  return `/${segments.map((segment) => encodeURIComponent(segment)).join("/")}`;
 }
 
 export async function clerkProxyHandler(request: ApiRequest, response: ApiResponse) {

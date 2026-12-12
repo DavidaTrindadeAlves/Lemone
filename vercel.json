@@ -4,6 +4,6 @@
   "outputDirectory": "dist",
   "rewrites": [
     { "source": "/__clerk", "destination": "/api/clerk-proxy" },
-    { "source": "/__clerk/:path*", "destination": "/api/clerk-proxy/:path*" }
+    { "source": "/__clerk/:clerkProxyPath*", "destination": "/api/clerk-proxy" }
   ]
 }
