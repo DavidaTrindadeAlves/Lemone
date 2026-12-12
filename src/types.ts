@@ -10,6 +10,10 @@ export interface OrderItem {
   item_payment_status: PaymentStatus;
 }
 
+export interface OrderDraftItem extends Omit<OrderItem, "unit_price"> {
+  unit_price: string;
+}
+
 export interface Payment {
   id: string;
   amount: number;
@@ -52,7 +56,7 @@ export interface OrderDraft {
   payment_status: PaymentStatus;
   total_amount: string;
   needs_confirmation: boolean;
-  items: OrderItem[];
+  items: OrderDraftItem[];
   payment_amount: string;
   payment_method: string;
   payment_note: string;

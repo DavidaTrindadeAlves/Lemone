@@ -8,7 +8,7 @@ import {
   Search, Settings2, ShoppingBag, Sparkles, Trash2, TrendingUp, Users, Wallet,
   X, type LucideIcon,
 } from "lucide-react";
-import type { Order, OrderDraft, OrderItem, PaymentStatus, ProductionStatus, ViewName } from "./types";
+import type { Order, OrderDraft, OrderDraftItem, OrderItem, PaymentStatus, ProductionStatus, ViewName } from "./types";
 import { apiRequest } from "./lib/api";
 
 const NAV: { label: ViewName; icon: LucideIcon }[] = [
@@ -28,7 +28,7 @@ const EMPTY_DRAFT: OrderDraft = {
   customer_name: "", customer_phone: "", order_date: today(), delivery_date: "", delivery_time: "",
   delivery_period: "", notes: "", production_status: "to_do", payment_status: "not_informed",
   total_amount: "", needs_confirmation: false,
-  items: [{ product_name: "", quantity: 1, unit_price: null, item_payment_status: "pending" }],
+  items: [{ product_name: "", quantity: 1, unit_price: "", item_payment_status: "pending" }],
   payment_amount: "", payment_method: "", payment_note: "",
 };
 
@@ -42,10 +42,25 @@ function friendlyError(error: unknown) {
 function money(value: number | null | undefined) {
   return value == null ? "—" : new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(value);
 }
-function calculateOrderTotal(items: OrderItem[]) {
+function parsePrice(value: string | number | null) {
+  if (typeof value === "number") return Number.isFinite(value) && value >= 0 ? value : null;
+  if (value == null || !value.trim()) return null;
+  const normalized = value.trim().replace(/\s/g, "").includes(",")
+    ? value.trim().replace(/\s/g, "").replace(/\./g, "").replace(",", ".")
+    : value.trim().replace(/\s/g, "");
+  const price = Number(normalized);
+  return Number.isFinite(price) && price >= 0 ? price : null;
+}
+function calculateOrderTotal(items: Array<Pick<OrderItem, "product_name" | "quantity"> & { unit_price: string | number | null }>) {
   const pricedItems = items.filter((item) => item.product_name.trim());
-  if (!pricedItems.length || pricedItems.some((item) => item.unit_price == null || !Number.isFinite(item.unit_price))) return null;
-  return pricedItems.reduce((sum, item) => sum + Math.max(1, Number(item.quantity) || 1) * Number(item.unit_price), 0);
+  if (!pricedItems.length) return null;
+  let total = 0;
+  for (const item of pricedItems) {
+    const price = parsePrice(item.unit_price);
+    if (price == null) return null;
+    total += Math.max(1, Number(item.quantity) || 1) * price;
+  }
+  return total;
 }
 function dateLabel(value: string | null, options?: Intl.DateTimeFormatOptions) {
   if (!value) return "Data a confirmar";
@@ -169,7 +184,7 @@ export default function App() {
 
   function openNew() {
     setActiveOrder(null);
-    setDraft({ ...EMPTY_DRAFT, order_date: today(), items: [{ product_name: "", quantity: 1, unit_price: null, item_payment_status: "pending" }] });
+    setDraft({ ...EMPTY_DRAFT, order_date: today(), items: [{ product_name: "", quantity: 1, unit_price: "", item_payment_status: "pending" }] });
     setModal("new");
   }
 
@@ -187,13 +202,13 @@ export default function App() {
       payment_status: duplicate ? "not_informed" : order.payment_status,
       total_amount: order.total_amount == null ? "" : String(order.total_amount),
       needs_confirmation: order.needs_confirmation,
-      items: order.items.map((item) => ({ ...item, item_payment_status: duplicate ? "pending" : item.item_payment_status })),
+      items: order.items.map((item) => ({ ...item, unit_price: item.unit_price == null ? "" : String(item.unit_price), item_payment_status: duplicate ? "pending" : item.item_payment_status })),
       payment_amount: "", payment_method: "", payment_note: "",
     });
     setModal(duplicate ? "new" : "edit");
   }
 
-  function updateItem(index: number, patch: Partial<OrderItem>) {
+  function updateItem(index: number, patch: Partial<OrderDraftItem>) {
     setDraft((current) => ({ ...current, items: current.items.map((item, i) => i === index ? { ...item, ...patch } : item) }));
   }
 
@@ -203,10 +218,14 @@ export default function App() {
     const items = draft.items.filter((item) => item.product_name.trim()).map((item) => ({
       product_name: item.product_name.trim(),
       quantity: Math.max(1, Number(item.quantity) || 1),
-      unit_price: item.unit_price == null ? null : Number(item.unit_price),
+      unit_price: parsePrice(item.unit_price),
       item_payment_status: item.item_payment_status,
     }));
     if (!items.length) { setError("Adicione pelo menos um produto à encomenda."); return; }
+    if (draft.items.some((item) => item.product_name.trim() && item.unit_price.trim() && parsePrice(item.unit_price) == null)) {
+      setError("Confira o preço informado e tente novamente.");
+      return;
+    }
     const total = draft.total_amount.trim() ? Number(draft.total_amount) : calculateOrderTotal(items);
     if (total != null && (!Number.isFinite(total) || total < 0)) { setError("Informe um valor total válido."); return; }
     const paymentAmount = draft.payment_amount.trim() ? Number(draft.payment_amount) : null;
@@ -443,7 +462,7 @@ function FinanceView({ orders, sold, received, unpaid, onEdit }: { orders: Order
 
 function OrderModal({ mode, order, draft, setDraft, updateItem, onClose, onSubmit, onDelete, onRequestDelete, saving, error }: {
   mode: "new" | "edit" | "delete"; order: Order | null; draft: OrderDraft; setDraft: (draft: OrderDraft | ((current: OrderDraft) => OrderDraft)) => void;
-  updateItem: (index: number, patch: Partial<OrderItem>) => void; onClose: () => void; onSubmit: (event: FormEvent<HTMLFormElement>) => void;
+  updateItem: (index: number, patch: Partial<OrderDraftItem>) => void; onClose: () => void; onSubmit: (event: FormEvent<HTMLFormElement>) => void;
   onDelete: () => void; onRequestDelete: () => void; saving: boolean; error: string;
 }) {
   const isDelete = mode === "delete";
@@ -452,7 +471,7 @@ function OrderModal({ mode, order, draft, setDraft, updateItem, onClose, onSubmi
   const calculatedTotal = calculateOrderTotal(draft.items);
   const update = <K extends keyof OrderDraft>(key: K, value: OrderDraft[K]) => setDraft((current) => ({ ...current, [key]: value }));
   return <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><section className="order-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title"><header className="modal-header"><div><span className="eyebrow">{isEdit ? "ATUALIZE OS DETALHES" : "UM NOVO PEDIDO POR AQUI"}</span><h2 id="modal-title">{modalTitle}</h2></div><button className="icon-button" onClick={onClose} aria-label="Fechar"><X size={20} /></button></header>{isDelete ? <div className="delete-confirm"><div className="delete-mark"><Trash2 size={22} /></div><h3>Tem certeza que deseja excluir?</h3><p>Esta ação apagará a encomenda de <b>{order?.customer_name || "Cliente sem nome"}</b> e seus itens e pagamentos. Não é possível desfazer.</p>{error && <p className="error-text">{error}</p>}<div className="modal-footer"><button className="secondary-button" onClick={onClose}>Manter encomenda</button><button className="danger-button" onClick={onDelete}>Excluir encomenda</button></div></div> : <form onSubmit={onSubmit}><div className="modal-body"><section className="form-section"><div className="form-section-heading"><span className="form-section-icon"><Users size={16} /></span><b>Quem fez a encomenda?</b><small>O básico para identificar o pedido</small></div><div className="form-grid"><label>Nome do cliente<input value={draft.customer_name} onChange={(event) => update("customer_name", event.target.value)} placeholder="Ex.: Maria" /></label><label>Telefone / WhatsApp <span className="optional">(opcional)</span><input value={draft.customer_phone} onChange={(event) => update("customer_phone", event.target.value)} placeholder="(00) 00000-0000" /></label><label>Data do pedido<input type="date" value={draft.order_date} onChange={(event) => update("order_date", event.target.value)} /></label></div></section>
-      <section className="form-section"><div className="form-section-heading"><span className="form-section-icon"><ShoppingBag size={16} /></span><b>O que vamos preparar?</b><small>Adicione um ou mais produtos</small></div>{draft.items.map((item, index) => <div className="item-input-row" key={`item-${index}`}><input className="product-input" aria-label="Produto" placeholder="Nome do produto" value={item.product_name} onChange={(event) => updateItem(index, { product_name: event.target.value })} /><input className="quantity-input" aria-label="Quantidade" type="number" min="1" value={item.quantity} onChange={(event) => updateItem(index, { quantity: Number(event.target.value) })} /><label className="unit-price-input"><span>R$</span><input aria-label="Preço unitário" type="number" step="0.01" min="0" placeholder="Valor unit." value={item.unit_price ?? ""} onChange={(event) => updateItem(index, { unit_price: event.target.value === "" ? null : Number(event.target.value) })} /></label>{item.item_payment_status === "paid" && <span className="paid-item-label"><Check size={13} /> Pago</span>}{draft.items.length > 1 && <button type="button" className="remove-item" aria-label="Remover produto" onClick={() => update("items", draft.items.filter((_, i) => i !== index))}><X size={16} /></button>}</div>)}<button type="button" className="add-item-button" onClick={() => update("items", [...draft.items, { product_name: "", quantity: 1, unit_price: null, item_payment_status: "pending" }])}><Plus size={15} /> Adicionar outro produto</button></section>
+      <section className="form-section"><div className="form-section-heading"><span className="form-section-icon"><ShoppingBag size={16} /></span><b>O que vamos preparar?</b><small>Adicione um ou mais produtos</small></div>{draft.items.map((item, index) => <div className="item-input-row" key={`item-${index}`}><input className="product-input" aria-label="Produto" placeholder="Nome do produto" value={item.product_name} onChange={(event) => updateItem(index, { product_name: event.target.value })} /><input className="quantity-input" aria-label="Quantidade" type="number" min="1" value={item.quantity} onChange={(event) => updateItem(index, { quantity: Number(event.target.value) })} /><label className="unit-price-input"><span>R$</span><input aria-label="Preço unitário" type="text" inputMode="decimal" placeholder="Valor unit." value={item.unit_price} onChange={(event) => updateItem(index, { unit_price: event.target.value })} /></label>{item.item_payment_status === "paid" && <span className="paid-item-label"><Check size={13} /> Pago</span>}{draft.items.length > 1 && <button type="button" className="remove-item" aria-label="Remover produto" onClick={() => update("items", draft.items.filter((_, i) => i !== index))}><X size={16} /></button>}</div>)}<button type="button" className="add-item-button" onClick={() => update("items", [...draft.items, { product_name: "", quantity: 1, unit_price: "", item_payment_status: "pending" }])}><Plus size={15} /> Adicionar outro produto</button></section>
       <section className="form-section"><div className="form-section-heading"><span className="form-section-icon"><CalendarDays size={16} /></span><b>Quando será a entrega?</b><small>Deixe a data em branco se ainda não combinaram</small></div><div className="form-grid delivery-grid"><label>Data de entrega<input type="date" value={draft.delivery_date} onChange={(event) => update("delivery_date", event.target.value)} /></label><label>Horário<input type="time" value={draft.delivery_time} onChange={(event) => update("delivery_time", event.target.value)} /></label><label>Período<select value={draft.delivery_period} onChange={(event) => update("delivery_period", event.target.value)}><option value="">Não informado</option><option value="Manhã">Manhã</option><option value="Horário do almoço">Horário do almoço</option><option value="Tarde">Tarde</option><option value="Noite">Noite</option></select></label></div><label className="check-label"><input type="checkbox" checked={draft.needs_confirmation} onChange={(event) => update("needs_confirmation", event.target.checked)} /><span>Data ainda precisa ser confirmada com o cliente</span></label></section>
       <section className="form-section"><div className="form-section-heading"><span className="form-section-icon"><CreditCard size={16} /></span><b>Pagamento</b><small>Informe apenas valores confirmados</small></div><div className="form-grid finance-form-grid"><label>Valor total<input type="number" min="0" step="0.01" value={draft.total_amount || (calculatedTotal == null ? "" : calculatedTotal.toFixed(2))} onChange={(event) => update("total_amount", event.target.value)} placeholder="Sem valor informado" />{!draft.total_amount && calculatedTotal != null && <small>Calculado pelos preços dos produtos</small>}</label><label>Situação do pagamento<select value={draft.payment_status} onChange={(event) => update("payment_status", event.target.value as PaymentStatus)}>{Object.entries(PAYMENT).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label><label>Adicionar recebimento<input type="number" min="0.01" step="0.01" value={draft.payment_amount} onChange={(event) => update("payment_amount", event.target.value)} placeholder="Pagamento parcial ou total" /></label><label>Forma de pagamento<input value={draft.payment_method} onChange={(event) => update("payment_method", event.target.value)} placeholder="Ex.: Pix, dinheiro" /></label></div>{draft.payment_amount && <label className="payment-note-field">Observação do recebimento<input value={draft.payment_note} onChange={(event) => update("payment_note", event.target.value)} placeholder="Opcional" /></label>}<div className="item-payment-options">{draft.items.map((item, index) => <label key={`pay-${index}`}>{item.product_name || `Produto ${index + 1}`}<select aria-label={`Pagamento de ${item.product_name || `produto ${index + 1}`}`} value={item.item_payment_status} onChange={(event) => updateItem(index, { item_payment_status: event.target.value as PaymentStatus })}><option value="pending">Não pago / pendente</option><option value="partial">Parcialmente pago</option><option value="paid">Pago</option><option value="not_informed">Não informado</option></select></label>)}</div></section>
       <section className="form-section"><div className="form-section-heading"><span className="form-section-icon"><ClipboardList size={16} /></span><b>Mais algum detalhe?</b><small>Observações importantes para a produção</small></div><textarea rows={3} value={draft.notes} onChange={(event) => update("notes", event.target.value)} placeholder="Sabores, recados ou algo para confirmar..." /></section>
