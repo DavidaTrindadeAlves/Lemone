@@ -1,6 +1,6 @@
 import { clerkFrontendApiProxy } from "@clerk/backend/proxy";
 import { Buffer } from "node:buffer";
-import type { ApiRequest, ApiResponse } from "./api";
+import type { ApiRequest, ApiResponse } from "./api.js";
 
 const apiPath = "/api/clerk-proxy";
 const proxyPath = "/__clerk";

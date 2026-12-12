@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { authenticate, ensureMethod, getDatabase, HttpError, sendError } from "../server/api";
-import type { ApiRequest, ApiResponse } from "../server/api";
+import { authenticate, ensureMethod, getDatabase, HttpError, sendError } from "../server/api.js";
+import type { ApiRequest, ApiResponse } from "../server/api.js";
 
 const profileSchema = z.object({
   name: z.string().trim().min(1).max(200),

@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { authenticate, ensureMethod, getDatabase, HttpError, sendError } from "../server/api";
-import type { ApiRequest, ApiResponse } from "../server/api";
+import { authenticate, ensureMethod, getDatabase, HttpError, sendError } from "../server/api.js";
+import type { ApiRequest, ApiResponse } from "../server/api.js";
 
 const paymentStatuses = ["pending", "partial", "paid", "not_informed"] as const;
 const productionStatuses = ["to_do", "in_progress", "ready", "delivered", "cancelled"] as const;
