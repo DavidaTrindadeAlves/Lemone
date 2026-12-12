@@ -1,9 +1,10 @@
 export type ProductionStatus = "to_do" | "in_progress" | "ready" | "delivered" | "cancelled";
 export type PaymentStatus = "pending" | "partial" | "paid" | "not_informed";
-export type ViewName = "Início" | "Encomendas" | "Calendário" | "Produção" | "Financeiro";
+export type ViewName = "Início" | "Encomendas" | "Calendário" | "Produção" | "Cardápio" | "Receitas" | "Ingredientes" | "Estoque" | "Financeiro";
 
 export interface OrderItem {
   id?: string;
+  product_id?: string | null;
   product_name: string;
   quantity: number;
   unit_price: number | null;

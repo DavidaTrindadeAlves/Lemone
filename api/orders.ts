@@ -70,6 +70,7 @@ export default async function handler(request: ApiRequest, response: ApiResponse
           coalesce((
             select json_agg(json_build_object(
               'id', item.id,
+              'product_id', item.product_id,
               'product_name', item.product_name,
               'quantity', item.quantity,
               'unit_price', item.unit_price,

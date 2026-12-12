@@ -6,6 +6,7 @@ import App, { SetupScreen } from "./App";
 import "./styles.css";
 import "./details.css";
 import "./brand.css";
+import "./store.css";
 
 const publishableKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
 

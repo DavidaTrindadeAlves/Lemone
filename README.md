@@ -1,4 +1,4 @@
-# Lemonê — Gestão de Encomendas
+# Lemonê — Gestão da Loja
 
 Aplicação responsiva de pedidos compartilhados, produção e pagamentos. Front-end React/TypeScript, PostgreSQL no Neon, API serverless no Vercel e autenticação do Clerk. O navegador nunca recebe a senha do banco: as consultas ao Neon são feitas pelas funções da pasta `api/`, que validam a sessão Clerk e autorizam somente os dois IDs cadastrados no servidor.
 
@@ -15,19 +15,23 @@ Neon não usa Supabase Auth nem Supabase Realtime. A sincronização é periódi
 
 1. Acesse [neon.com](https://neon.com/) e crie uma conta ou entre.
 2. No painel, clique em **New project**. Dê um nome como `lemone-encomendas`, escolha uma região próxima do servidor Vercel (a região `iad1` do Vercel combina com `aws-us-east-1` do Neon) e crie o projeto.
-3. Abra o **SQL Editor** do projeto. Abra `db/migrations/20261212000000_initial_setup.sql` deste repositório, copie o arquivo todo, cole no SQL Editor e execute. O script cria perfis, encomendas, produtos, pagamentos, índices e a função transacional de gravação; também importa as 14 encomendas iniciais e seus 19 itens. Pode ser executado novamente sem duplicar os pedidos.
-4. No Neon, abra **Connect** e copie a connection string PostgreSQL. Ela tem formato semelhante a:
+3. Abra o **SQL Editor** do projeto. Para uma instalação nova, execute `db/migrations/20261212000000_initial_setup.sql` deste repositório. O script cria perfis, encomendas, itens, pagamentos e a função transacional de gravação; também importa as 14 encomendas iniciais e seus 19 itens. Pode ser executado novamente sem duplicar os pedidos.
+4. Execute também `db/migrations/20261212190000_store_management.sql`. Essa migração é aditiva e pode ser executada em um banco que já tenha as encomendas: cria catálogo, ingredientes, receitas, versões, estoque, movimentações e estruturas para compras e reservas. Ela importa os ingredientes e as cinco receitas descritas, mantendo o rendimento em branco para ser preenchido por vocês. O saldo inicial fica como "não contado" até vocês informarem uma contagem real; nenhum valor de compra ou estoque é inventado. Faça a contagem inicial antes de lançar entradas ou saídas.
+5. No Neon, abra **Connect** e copie a connection string PostgreSQL. Ela tem formato semelhante a:
 
    ```text
    postgresql://usuario:senha@ep-exemplo-pooler.region.aws.neon.tech/neondb?sslmode=require
    ```
 
    Guarde-a como segredo. O hostname `-pooler` é indicado para funções serverless. Nunca coloque essa string em código do navegador nem em variável com prefixo `VITE_`.
-5. Para conferir que a migração rodou, execute no SQL Editor:
+6. Para conferir que as migrações rodaram, execute no SQL Editor:
 
    ```sql
    select count(*) as encomendas from public.orders;
-   select count(*) as produtos from public.order_items;
+   select count(*) as itens_encomenda from public.order_items;
+   select count(*) as produtos_cardapio from public.products;
+   select count(*) as ingredientes from public.ingredients;
+   select count(*) as receitas from public.recipes;
    ```
 
    Resultado inicial: 14 encomendas e 19 itens.
@@ -125,7 +129,15 @@ git push
 - Criação e edição transacionais de encomendas, produtos e pagamentos parciais.
 - Dashboard, busca, filtros de pagamento/produção, calendário, produção agrupada, histórico e resumo financeiro.
 - Duplicação, cancelamento e exclusão com confirmação.
+- Cardápio com cadastro, edição, preço, imagem por URL e ativação de produtos; nomes escolhidos do catálogo são vinculados às linhas das encomendas.
+- Receitas dinâmicas com ingredientes, rendimento pendente, versões, duplicação e arquivamento/restauração.
+- Cadastro de ingredientes, unidades, embalagens, fornecedores e estoque mínimo.
+- Estoque com contagem inicial, entradas, saídas, perdas, ajustes e histórico de movimentações. O saldo começa como não contado, sem assumir zero.
 - Atualizações automáticas a cada 10 segundos enquanto a página está visível.
+
+## Próximas integrações
+
+Esta entrega inicial adiciona os cadastros e o histórico de estoque. A reserva/baixa automática de ingredientes por encomenda, previsão mensal, lista de compras, recebimento de compras e despesas ainda precisam ser integrados antes de usar esses números como planejamento de produção ou financeiro.
 
 ## Dados iniciais
 
