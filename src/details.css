@@ -1,3 +1,5 @@
 .creator-tag{font-size:9px;color:#a0a397}
 .customer-cell small{font-size:8px;color:#a0a397}
+.order-note-preview{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;color:#697761;font-size:9px;line-height:1.45;overflow-wrap:anywhere}
+.order-note-preview b{color:#315579;font-weight:600}
 .status-cancelled{background:#f4e9e7;color:#9e6257}
