@@ -16,7 +16,7 @@ export interface OrderDraftItem extends Omit<OrderItem, "unit_price"> {
 
 export interface Payment {
   id: string;
-  amount: number;
+  amount: number | null;
   payment_date: string;
   payment_method: string | null;
   notes: string | null;

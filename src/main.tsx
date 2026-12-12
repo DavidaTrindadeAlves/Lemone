@@ -5,6 +5,7 @@ import { Component, type ErrorInfo, type ReactNode } from "react";
 import App, { SetupScreen } from "./App";
 import "./styles.css";
 import "./details.css";
+import "./brand.css";
 
 const publishableKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
 

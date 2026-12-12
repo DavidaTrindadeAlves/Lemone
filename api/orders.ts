@@ -35,6 +35,12 @@ const saveSchema = z.object({
 });
 const statusSchema = z.object({ production_status: z.enum(productionStatuses) });
 
+function finiteAmount(value: unknown): number | null {
+  if (value == null || value === "") return null;
+  const amount = typeof value === "number" ? value : Number(value);
+  return Number.isFinite(amount) ? amount : null;
+}
+
 export default async function handler(request: ApiRequest, response: ApiResponse) {
   try {
     ensureMethod(request, ["GET", "POST", "PATCH", "DELETE"]);
@@ -42,7 +48,7 @@ export default async function handler(request: ApiRequest, response: ApiResponse
     const sql = getDatabase();
 
     if (request.method === "GET") {
-      const orders = await sql`
+      const rows = await sql`
         select
           orders.id,
           orders.seed_key,
@@ -86,6 +92,18 @@ export default async function handler(request: ApiRequest, response: ApiResponse
         from public.orders
         left join public.profiles on profiles.id = orders.created_by
         order by orders.delivery_date nulls last, orders.delivery_time nulls last, orders.created_at desc`;
+      const orders = rows.map((order) => ({
+        ...order,
+        total_amount: finiteAmount(order.total_amount),
+        items: order.items.map((item: Record<string, unknown>) => ({
+          ...item,
+          unit_price: finiteAmount(item.unit_price),
+        })),
+        payments: order.payments.map((payment: Record<string, unknown>) => ({
+          ...payment,
+          amount: finiteAmount(payment.amount),
+        })),
+      }));
       return response.status(200).json({ orders });
     }
 

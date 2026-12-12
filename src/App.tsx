@@ -39,8 +39,14 @@ function today() {
 function friendlyError(error: unknown) {
   return error instanceof Error ? error.message : "Não foi possível concluir a operação. Tente novamente.";
 }
-function money(value: number | null | undefined) {
-  return value == null ? "—" : new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(value);
+function finiteAmount(value: unknown) {
+  if (value == null || value === "") return null;
+  const amount = typeof value === "number" ? value : Number(value);
+  return Number.isFinite(amount) ? amount : null;
+}
+function money(value: unknown) {
+  const amount = finiteAmount(value);
+  return amount == null ? "—" : new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(amount);
 }
 function parsePrice(value: string | number | null) {
   if (typeof value === "number") return Number.isFinite(value) && value >= 0 ? value : null;
@@ -177,9 +183,9 @@ export default function App() {
   const unconfirmedOrders = useMemo(() => orders.filter((order) => !order.delivery_date || order.needs_confirmation), [orders]);
   const reviewOrders = useMemo(() => orders.filter((order) => orderProblems(order).length), [orders]);
   const sold = orders.filter((order) => order.production_status !== "cancelled")
-    .reduce((sum, order) => sum + (order.total_amount ?? 0), 0);
+    .reduce((sum, order) => sum + (finiteAmount(order.total_amount) ?? 0), 0);
   const received = orders.filter((order) => order.production_status !== "cancelled")
-    .reduce((sum, order) => sum + order.payments.reduce((sub, payment) => sub + Number(payment.amount), 0), 0);
+    .reduce((sum, order) => sum + order.payments.reduce((sub, payment) => sub + (finiteAmount(payment.amount) ?? 0), 0), 0);
   const unpaid = Math.max(sold - received, 0);
 
   function openNew() {
@@ -353,7 +359,7 @@ export default function App() {
 }
 
 function Logo() {
-  return <div className="brand"><div className="brand-mark"><span>l</span><i>✳</i></div><div><div className="brand-name">Lemonê</div><div className="brand-subtitle">Gestão de Encomendas</div></div></div>;
+  return <div className="brand"><div className="brand-mark"><img className="brand-image" src="/lemone-logo.jpg" alt="Logo Lemonê" /></div><div><div className="brand-name">Lemonê</div><div className="brand-subtitle">Gestão de Encomendas</div></div></div>;
 }
 
 export function SetupScreen() {
@@ -457,7 +463,7 @@ function ProductionView({ orders, onStatus }: { orders: Order[]; onStatus: (orde
 function FinanceView({ orders, sold, received, unpaid, onEdit }: { orders: Order[]; sold: number; received: number; unpaid: number; onEdit: (order: Order) => void }) {
   const financialOrders = orders.filter((order) => order.production_status !== "cancelled");
   const payments = financialOrders.flatMap((order) => order.payments.map((payment) => ({ ...payment, order }))).sort((a, b) => b.payment_date.localeCompare(a.payment_date));
-  return <><PageHeading eyebrow="CUIDANDO DOS NÚMEROS" title="Financeiro" detail="Acompanhe o que foi vendido e os pagamentos recebidos." /><div className="finance-stats"><StatCard label="Total vendido" value={money(sold)} icon={TrendingUp} note="Valores informados" tone="green" /><StatCard label="Total recebido" value={money(received)} icon={ArrowDownLeft} note="Pagamentos registrados" tone="sand" /><StatCard label="Pendente de recebimento" value={money(unpaid)} icon={CreditCard} note="Saldo dos pedidos com valor" tone="gold" /></div><section className="panel finance-note"><div className="finance-note-icon"><Sparkles size={18} /></div><div><b>Sem números inventados</b><span>Pedidos sem valor informado não entram nos totais financeiros. Registre pagamentos parciais na encomenda para atualizar o recebido.</span></div></section><section className="panel payment-history"><div className="section-heading"><div><span className="eyebrow">ACOMPANHAMENTO DE RECEBIMENTOS</span><h2>Pagamentos por encomenda</h2></div><span className="heading-count">{financialOrders.length}</span></div>{financialOrders.length ? <div className="payment-list">{financialOrders.map((order) => <button key={order.id} className="payment-order-row" onClick={() => onEdit(order)}><div className={`payment-avatar ${order.payment_status === "paid" ? "paid-avatar" : ""}`}><Wallet size={17} /></div><div className="payment-order-info"><b>{order.customer_name || "Cliente sem nome"}</b><span>{orderItems(order)} · entrega {dateLabel(order.delivery_date)}</span></div><div className="payment-order-amount"><b>{money(order.total_amount)}</b><span>{money(order.payments.reduce((sum, payment) => sum + Number(payment.amount), 0))} recebido</span></div><span className={`status-pill ${paymentTone(order.payment_status)}`}>{PAYMENT[order.payment_status]}</span><ArrowRight size={16} /></button>)}</div> : <EmptyState icon={Wallet} title="Nenhuma encomenda cadastrada" detail="Os pedidos e seus pagamentos aparecerão aqui." />}</section><section className="panel recent-payments"><div className="section-heading"><div><span className="eyebrow">LANÇAMENTOS</span><h2>Pagamentos registrados</h2></div><span className="heading-count">{payments.length}</span></div>{payments.length ? payments.map(({ id, amount, payment_date, payment_method, order }) => <div className="recent-payment" key={id}><div className="recent-payment-icon"><ArrowDownLeft size={16} /></div><div><b>{order.customer_name || "Cliente sem nome"}</b><span>{dateLabel(payment_date)}{payment_method ? ` · ${payment_method}` : ""}</span></div><strong>{money(amount)}</strong></div>) : <p className="muted">Nenhum pagamento registrado até agora.</p>}</section></>;
+  return <><PageHeading eyebrow="CUIDANDO DOS NÚMEROS" title="Financeiro" detail="Acompanhe o que foi vendido e os pagamentos recebidos." /><div className="finance-stats"><StatCard label="Total vendido" value={money(sold)} icon={TrendingUp} note="Valores informados" tone="green" /><StatCard label="Total recebido" value={money(received)} icon={ArrowDownLeft} note="Pagamentos registrados" tone="sand" /><StatCard label="Pendente de recebimento" value={money(unpaid)} icon={CreditCard} note="Saldo dos pedidos com valor" tone="gold" /></div><section className="panel finance-note"><div className="finance-note-icon"><Sparkles size={18} /></div><div><b>Sem números inventados</b><span>Pedidos sem valor informado não entram nos totais financeiros. Registre pagamentos parciais na encomenda para atualizar o recebido.</span></div></section><section className="panel payment-history"><div className="section-heading"><div><span className="eyebrow">ACOMPANHAMENTO DE RECEBIMENTOS</span><h2>Pagamentos por encomenda</h2></div><span className="heading-count">{financialOrders.length}</span></div>{financialOrders.length ? <div className="payment-list">{financialOrders.map((order) => <button key={order.id} className="payment-order-row" onClick={() => onEdit(order)}><div className={`payment-avatar ${order.payment_status === "paid" ? "paid-avatar" : ""}`}><Wallet size={17} /></div><div className="payment-order-info"><b>{order.customer_name || "Cliente sem nome"}</b><span>{orderItems(order)} · entrega {dateLabel(order.delivery_date)}</span></div>  <div className="payment-order-amount"><b>{money(order.total_amount)}</b><span>{money(order.payments.reduce((sum, payment) => sum + (finiteAmount(payment.amount) ?? 0), 0))} recebido</span></div><span className={`status-pill ${paymentTone(order.payment_status)}`}>{PAYMENT[order.payment_status]}</span><ArrowRight size={16} /></button>)}</div> : <EmptyState icon={Wallet} title="Nenhuma encomenda cadastrada" detail="Os pedidos e seus pagamentos aparecerão aqui." />}</section><section className="panel recent-payments"><div className="section-heading"><div><span className="eyebrow">LANÇAMENTOS</span><h2>Pagamentos registrados</h2></div><span className="heading-count">{payments.length}</span></div>{payments.length ? payments.map(({ id, amount, payment_date, payment_method, order }) => <div className="recent-payment" key={id}><div className="recent-payment-icon"><ArrowDownLeft size={16} /></div><div><b>{order.customer_name || "Cliente sem nome"}</b><span>{dateLabel(payment_date)}{payment_method ? ` · ${payment_method}` : ""}</span></div><strong>{money(amount)}</strong></div>) : <p className="muted">Nenhum pagamento registrado até agora.</p>}</section></>;
 }
 
 function OrderModal({ mode, order, draft, setDraft, updateItem, onClose, onSubmit, onDelete, onRequestDelete, saving, error }: {

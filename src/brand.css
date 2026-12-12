@@ -1,0 +1,68 @@
+:root {
+  --lemone-navy: #245184;
+  --lemone-blue: #dce8f0;
+  --lemone-cream: #fff8e4;
+  --lemone-lemon: #f0d13a;
+  --lemone-green: #738a5b;
+}
+
+.brand-mark {
+  width: 52px;
+  height: 52px;
+  overflow: hidden;
+  border: 1px solid #e8e1c9;
+  border-radius: 14px;
+  background: #fff;
+}
+
+.brand-image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.brand-name {
+  color: var(--lemone-navy);
+}
+
+.primary-button {
+  background: var(--lemone-navy);
+  box-shadow: 0 4px 11px #24518420;
+}
+
+.primary-button:hover {
+  background: #193f68;
+}
+
+.nav-active {
+  background: #eaf1f6;
+  color: var(--lemone-navy);
+}
+
+.summary-icon {
+  background: var(--lemone-blue);
+  color: var(--lemone-navy);
+}
+
+.help-card {
+  border-color: #e8e1c9;
+  background: var(--lemone-cream);
+}
+
+.login-art {
+  background: #f5f0df;
+}
+
+.login-art-glow {
+  background: var(--lemone-lemon);
+  opacity: 0.18;
+}
+
+.login-leaf {
+  color: var(--lemone-green);
+}
+
+.login-art-stamp {
+  color: var(--lemone-navy);
+}
