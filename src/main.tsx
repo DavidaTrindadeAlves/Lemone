@@ -10,7 +10,10 @@ const publishableKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     {publishableKey ? (
-      <ClerkProvider publishableKey={publishableKey}>
+      <ClerkProvider
+        publishableKey={publishableKey}
+        proxyUrl={import.meta.env.VITE_CLERK_PROXY_URL || "/__clerk"}
+      >
         <App />
       </ClerkProvider>
     ) : (

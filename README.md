@@ -73,13 +73,15 @@ O `.gitignore` exclui `.env` e `.env.local`; confira `git status` e não faça c
    | Variável | Valor |
    | --- | --- |
    | `VITE_CLERK_PUBLISHABLE_KEY` | Publishable key do Clerk |
+   | `VITE_CLERK_PROXY_URL` | `/__clerk` (proxy do Clerk) |
    | `CLERK_SECRET_KEY` | Secret key do Clerk |
    | `CLERK_ALLOWED_USER_IDS` | Os dois User IDs separados por vírgula |
    | `DATABASE_URL` | Connection string do Neon |
 
    Marque **Production**, **Preview** e **Development** de acordo com sua necessidade. `CLERK_SECRET_KEY` e `DATABASE_URL` são segredos de servidor: não os renomeie para `VITE_*` e não os inclua no front-end.
-4. Clique em **Deploy**. Abra o domínio gerado e teste login com as duas contas, criação/edição de encomenda, pagamento e produção. Deixe os dois navegadores abertos para verificar a atualização periódica.
-5. Depois de mudar variáveis de ambiente, faça um novo deploy para que elas passem a valer.
+4. O proxy `/__clerk/*` é encaminhado pela função serverless do projeto. No Clerk, configure o proxy do domínio de produção para `https://SEU_DOMINIO.vercel.app/__clerk`; depois do deploy, use **Verify proxy** na configuração do domínio.
+5. Clique em **Deploy**. Abra o domínio gerado e teste login com as duas contas, criação/edição de encomenda, pagamento e produção. Deixe os dois navegadores abertos para verificar a atualização periódica.
+6. Depois de mudar variáveis de ambiente, faça um novo deploy para que elas passem a valer.
 
 Envie atualizações futuras ao GitHub assim:
 

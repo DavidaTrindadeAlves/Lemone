@@ -1,5 +1,9 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "buildCommand": "npm run build",
-  "outputDirectory": "dist"
+  "outputDirectory": "dist",
+  "rewrites": [
+    { "source": "/__clerk", "destination": "/api/clerk-proxy" },
+    { "source": "/__clerk/:path*", "destination": "/api/clerk-proxy/:path*" }
+  ]
 }
