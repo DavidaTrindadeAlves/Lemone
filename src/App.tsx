@@ -98,6 +98,31 @@ function dateLabel(value: string | null, options?: Intl.DateTimeFormatOptions) {
 function orderItems(order: Order) {
   return order.items.map((item) => `${item.quantity} ${item.product_name}${item.item_payment_status === "paid" ? " · pago" : ""}`).join(", ");
 }
+function productNameKey(name: string) {
+  return name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().replace(/\s+/g, " ").toLocaleLowerCase("pt-BR");
+}
+function productNames(names: string[], preferredNames: string[] = []) {
+  const uniqueNames = new Map<string, string>();
+  for (const rawName of [...preferredNames, ...names]) {
+    const name = rawName.trim().replace(/\s+/g, " ");
+    const key = productNameKey(name);
+    if (key && !uniqueNames.has(key)) uniqueNames.set(key, name);
+  }
+  return Array.from(uniqueNames, ([key, name]) => ({ key, name }))
+    .sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
+}
+function productQuantities(items: Pick<OrderItem, "product_name" | "quantity">[], preferredNames: string[] = []) {
+  const labels = new Map(productNames([], preferredNames).map(({ key, name }) => [key, name]));
+  const quantities = new Map<string, number>();
+  for (const item of items) {
+    const name = item.product_name.trim().replace(/\s+/g, " ") || "Produto a informar";
+    const key = productNameKey(name);
+    if (!labels.has(key)) labels.set(key, name);
+    quantities.set(key, (quantities.get(key) ?? 0) + item.quantity);
+  }
+  return Array.from(quantities, ([key, quantity]) => ({ key, name: labels.get(key) ?? key, quantity }))
+    .sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
+}
 function OrderNotePreview({ notes }: { notes: string | null }) {
   const detail = notes?.trim();
   return detail ? <span className="order-note-preview" title={detail}><b>Detalhe:</b> {detail}</span> : null;
@@ -472,14 +497,10 @@ function OrdersView(props: OrdersViewProps) {
     <div className="table-heading"><div><span className="eyebrow">{showReview ? "REVISÃO NECESSÁRIA" : "ACOMPANHAMENTO DE PEDIDOS"}</span><h2>{showReview ? "Conferir informações" : "Todas as encomendas"} <span className="heading-count">{showReview ? reviewOrders.length : orders.length}</span></h2></div><button className="soft-button" onClick={() => { setQuery(""); setPaymentFilter("all"); setProductionFilter("all"); setShowReview(false); }}>Limpar filtros <X size={15} /></button></div>
     {visibleOrders.length ? <div className="daily-order-groups">{dates.map((date) => {
       const dayOrders = groupedOrders[date];
-      const productTotals = dayOrders.flatMap((order) => order.items).reduce<Record<string, number>>((totals, item) => {
-        const name = item.product_name || "Produto a informar";
-        totals[name] = (totals[name] ?? 0) + item.quantity;
-        return totals;
-      }, {});
+      const productTotals = productQuantities(dayOrders.flatMap((order) => order.items));
       return <section className="daily-order-day" key={date}>
         <header className="daily-order-day-heading"><div className="daily-order-date-icon"><CalendarDays size={18} /></div><div><span className="eyebrow">{date === "sem-data" ? "DATA A CONFIRMAR" : dateLabel(date, { weekday: "long" })}</span><h3>{date === "sem-data" ? "Sem data de entrega" : dateLabel(date, { day: "numeric", month: "long", year: "numeric" })}</h3></div><span className="heading-count">{dayOrders.length} pedido(s)</span></header>
-        <div className="daily-product-totals">{Object.entries(productTotals).map(([name, count]) => <span key={name}><b>{count}×</b> {name}</span>)}</div>
+        <div className="daily-product-totals">{productTotals.map(({ key, name, quantity }) => <span key={key}><b>{quantity}×</b> {name}</span>)}</div>
         <div className="daily-order-cards">{dayOrders.map((order) => <article className="daily-order-card" key={order.id}>
           <div className="daily-order-card-heading"><button className="daily-customer-button" onClick={() => onEdit(order)}><b>{order.customer_name || "Cliente sem nome"}</b>{order.customer_phone && <span>{order.customer_phone}</span>}</button><span className={`status-pill ${paymentTone(order.payment_status)}`}>{PAYMENT[order.payment_status]}</span></div>
           <ul className="daily-order-items">{order.items.map((item, index) => <li key={item.id ?? `${item.product_name}-${index}`}><span>{item.product_name || "Produto a informar"}</span><b>{item.quantity} un.</b></li>)}</ul>
@@ -495,29 +516,21 @@ function OrdersView(props: OrdersViewProps) {
 function RecipeDayView({ orders, products }: { orders: Order[]; products: StoreProduct[] }) {
   const [selectedDate, setSelectedDate] = useState(today);
   const [selectedRecipe, setSelectedRecipe] = useState("");
-  const recipes = Array.from(new Set([
-    ...products.map((product) => product.name),
-    ...orders.flatMap((order) => order.items.map((item) => item.product_name)),
-  ].filter(Boolean))).sort((a, b) => a.localeCompare(b, "pt-BR"));
+  const recipes = productNames(orders.flatMap((order) => order.items.map((item) => item.product_name)), products.map((product) => product.name));
   const dayOrders = orders.filter((order) => order.delivery_date === selectedDate);
-  const recipeTotals = dayOrders.flatMap((order) => order.items).reduce<Record<string, number>>((totals, item) => {
-    const recipe = item.product_name || "Produto a informar";
-    totals[recipe] = (totals[recipe] ?? 0) + item.quantity;
-    return totals;
-  }, {});
-  const displayedRecipes = Object.entries(recipeTotals)
-    .filter(([recipe]) => !selectedRecipe || recipe === selectedRecipe)
-    .sort(([a], [b]) => a.localeCompare(b, "pt-BR"));
-  const totalQuantity = displayedRecipes.reduce((total, [, quantity]) => total + quantity, 0);
+  const recipeTotals = productQuantities(dayOrders.flatMap((order) => order.items), products.map((product) => product.name));
+  const displayedRecipes = recipeTotals.filter(({ key }) => !selectedRecipe || key === selectedRecipe);
+  const totalQuantity = displayedRecipes.reduce((total, recipe) => total + recipe.quantity, 0);
+  const selectedRecipeName = recipes.find(({ key }) => key === selectedRecipe)?.name;
 
   return <>
     <PageHeading eyebrow="PLANEJAMENTO DA PRODUÇÃO" title="Receitas do dia" detail="Consulte quantas unidades de cada receita estão encomendadas para uma data." />
     <section className="panel recipe-day-controls">
       <label>Dia da entrega<input type="date" value={selectedDate} onChange={(event) => setSelectedDate(event.target.value)} /></label>
-      <label>Receita<select value={selectedRecipe} onChange={(event) => setSelectedRecipe(event.target.value)}><option value="">Todas as receitas</option>{recipes.map((recipe) => <option key={recipe} value={recipe}>{recipe}</option>)}</select></label>
+      <label>Receita<select value={selectedRecipe} onChange={(event) => setSelectedRecipe(event.target.value)}><option value="">Todas as receitas</option>{recipes.map(({ key, name }) => <option key={key} value={key}>{name}</option>)}</select></label>
     </section>
-    <div className="recipe-day-summary"><div><span>Pedidos do dia</span><b>{dayOrders.length}</b></div><div><span>{selectedRecipe || "Receitas diferentes"}</span><b>{totalQuantity} un.</b></div><div><span>Tipos de receita</span><b>{displayedRecipes.length}</b></div></div>
-    {displayedRecipes.length ? <section className="recipe-day-grid">{displayedRecipes.map(([recipe, quantity]) => <article className="recipe-day-card" key={recipe}><span className="recipe-day-icon"><CakeSlice size={18} /></span><div><span>ENCOMENDADO NO DIA</span><h2>{recipe}</h2></div><strong>{quantity}<small>un.</small></strong></article>)}</section> : <EmptyState icon={CakeSlice} title="Nenhuma receita para esta data" detail="Quando houver encomendas ativas para o dia escolhido, os totais aparecerão aqui." />}
+    <div className="recipe-day-summary"><div><span>Pedidos do dia</span><b>{dayOrders.length}</b></div><div><span>{selectedRecipeName || "Receitas diferentes"}</span><b>{totalQuantity} un.</b></div><div><span>Tipos de receita</span><b>{displayedRecipes.length}</b></div></div>
+    {displayedRecipes.length ? <section className="recipe-day-grid">{displayedRecipes.map(({ key, name, quantity }) => <article className="recipe-day-card" key={key}><span className="recipe-day-icon"><CakeSlice size={18} /></span><div><span>ENCOMENDADO NO DIA</span><h2>{name}</h2></div><strong>{quantity}<small>un.</small></strong></article>)}</section> : <EmptyState icon={CakeSlice} title="Nenhuma receita para esta data" detail="Quando houver encomendas ativas para o dia escolhido, os totais aparecerão aqui." />}
     {dayOrders.length > 0 && <section className="panel recipe-day-orders"><div className="section-heading"><div><span className="eyebrow">PEDIDOS INCLUÍDOS</span><h2>Encomendas de {dateLabel(selectedDate, { day: "numeric", month: "long" })}</h2></div></div>{dayOrders.map((order) => <div className="recipe-day-order" key={order.id}><b>{order.customer_name || "Cliente sem nome"}</b><span>{order.items.map((item) => `${item.quantity} × ${item.product_name}`).join(" · ")}</span></div>)}</section>}
   </>;
 }
@@ -548,12 +561,8 @@ function ProductionView({ orders, onStatus }: { orders: Order[]; onStatus: (orde
     return map;
   }, {});
   const dates = Object.keys(groups).sort((a, b) => a === "sem-data" ? 1 : b === "sem-data" ? -1 : a.localeCompare(b));
-  const totals = orders.filter((order) => order.production_status !== "delivered").flatMap((order) => order.items).reduce<Record<string, number>>((map, item) => {
-    const key = item.product_name || "Produto a informar";
-    map[key] = (map[key] ?? 0) + Number(item.quantity);
-    return map;
-  }, {});
-  return <><PageHeading eyebrow="DO PREPARO À ENTREGA" title="Produção" detail="Veja o que precisa ser preparado em cada dia." /><div className="production-summary"><div className="production-summary-icon"><CakeSlice size={19} /></div><div><b>Resumo de produção</b><span>{Object.keys(totals).length} tipos de produto · {Object.values(totals).reduce((a, b) => a + b, 0)} unidades</span></div><span className="summary-live"><span className="online-dot" /> Atualizado</span></div>{dates.length ? <div className="production-groups">{dates.map((date) => <section key={date} className="panel production-day"><div className="production-day-heading"><div className="date-block production-date"><b>{date === "sem-data" ? "—" : dateLabel(date, { day: "2-digit" })}</b><span>{date === "sem-data" ? "data" : dateLabel(date, { weekday: "short", month: "short" })}</span></div><div><h2>{date === "sem-data" ? "Data a confirmar" : dateLabel(date, { day: "numeric", month: "long" })}</h2><span>{groups[date].length} encomenda(s)</span></div></div><div className="production-items">{groups[date].flatMap((order) => order.items.map((item) => <div key={`${order.id}-${item.id ?? item.product_name}`} className="production-item"><div className="production-check"><Check size={14} /></div><div><b>{item.quantity} × {item.product_name || "Produto a informar"}</b><span>{order.customer_name || "Cliente sem nome"}{order.delivery_time ? ` · ${order.delivery_time.slice(0, 5)}` : ""}{order.delivery_period ? ` · ${order.delivery_period}` : ""}</span></div><select className={`table-status status-${order.production_status}`} value={order.production_status} onChange={(event) => void onStatus(order, event.target.value as ProductionStatus)}>{Object.entries(STATUS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></div>))}</div></section>)}</div> : <EmptyState icon={CakeSlice} title="Sem produção pendente" detail="As encomendas ativas aparecerão agrupadas por data." />}<section className="panel product-totals"><div className="section-heading"><div><span className="eyebrow">QUANTIDADES POR PRODUTO</span><h2>O que vai para a bancada</h2></div></div><div className="totals-product-grid">{Object.entries(totals).map(([name, count]) => <div key={name}><span className="product-dot"><Coffee size={15} /></span><b>{name}</b><span>{count} un.</span></div>)}</div></section></>;
+  const totals = productQuantities(orders.filter((order) => order.production_status !== "delivered").flatMap((order) => order.items));
+  return <><PageHeading eyebrow="DO PREPARO À ENTREGA" title="Produção" detail="Veja o que precisa ser preparado em cada dia." /><div className="production-summary"><div className="production-summary-icon"><CakeSlice size={19} /></div><div><b>Resumo de produção</b><span>{totals.length} tipos de produto · {totals.reduce((total, item) => total + item.quantity, 0)} unidades</span></div><span className="summary-live"><span className="online-dot" /> Atualizado</span></div>{dates.length ? <div className="production-groups">{dates.map((date) => <section key={date} className="panel production-day"><div className="production-day-heading"><div className="date-block production-date"><b>{date === "sem-data" ? "—" : dateLabel(date, { day: "2-digit" })}</b><span>{date === "sem-data" ? "data" : dateLabel(date, { weekday: "short", month: "short" })}</span></div><div><h2>{date === "sem-data" ? "Data a confirmar" : dateLabel(date, { day: "numeric", month: "long" })}</h2><span>{groups[date].length} encomenda(s)</span></div></div><div className="production-items">{groups[date].flatMap((order) => order.items.map((item) => <div key={`${order.id}-${item.id ?? item.product_name}`} className="production-item"><div className="production-check"><Check size={14} /></div><div><b>{item.quantity} × {item.product_name || "Produto a informar"}</b><span>{order.customer_name || "Cliente sem nome"}{order.delivery_time ? ` · ${order.delivery_time.slice(0, 5)}` : ""}{order.delivery_period ? ` · ${order.delivery_period}` : ""}</span></div><select className={`table-status status-${order.production_status}`} value={order.production_status} onChange={(event) => void onStatus(order, event.target.value as ProductionStatus)}>{Object.entries(STATUS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></div>))}</div></section>)}</div> : <EmptyState icon={CakeSlice} title="Sem produção pendente" detail="As encomendas ativas aparecerão agrupadas por data." />}<section className="panel product-totals"><div className="section-heading"><div><span className="eyebrow">QUANTIDADES POR PRODUTO</span><h2>O que vai para a bancada</h2></div></div><div className="totals-product-grid">{totals.map(({ key, name, quantity }) => <div key={key}><span className="product-dot"><Coffee size={15} /></span><b>{name}</b><span>{quantity} un.</span></div>)}</div></section></>;
 }
 
 function FinanceView({ orders, sold, received, unpaid, onEdit }: { orders: Order[]; sold: number; received: number; unpaid: number; onEdit: (order: Order) => void }) {
