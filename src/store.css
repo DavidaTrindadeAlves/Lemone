@@ -109,6 +109,50 @@
 .store-quick-ingredient .section-heading b{color:#4d5548;font-size:11px}
 .store-inline-error{grid-column:1/-1;margin:0;color:#a75d50;font-size:10px}
 .store-quick-ingredient .soft-button{padding:9px;font-size:10px;white-space:nowrap}
+.daily-order-groups{display:grid;gap:17px}
+.daily-order-day{display:grid;gap:12px;padding:17px;border:1px solid #eae9e1;border-radius:16px;background:#fff}
+.daily-order-day-heading{display:flex;align-items:center;gap:11px}
+.daily-order-day-heading>div:nth-child(2){min-width:0;flex:1}
+.daily-order-day-heading h3{margin:4px 0 0;color:#3c4339;font-size:16px;text-transform:capitalize}
+.daily-order-date-icon,.recipe-day-icon{display:grid;width:38px;height:38px;flex:none;place-items:center;border-radius:12px;background:#edf2e8;color:#6c835b}
+.daily-product-totals{display:flex;flex-wrap:wrap;gap:7px}
+.daily-product-totals span{padding:6px 9px;border-radius:99px;background:#f5f6f1;color:#66705f;font-size:10px}
+.daily-product-totals b{color:#4d6846}
+.daily-order-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(265px,1fr));gap:10px}
+.daily-order-card{display:grid;align-content:start;gap:11px;padding:13px;border:1px solid #efeee8;border-radius:13px;background:#fff}
+.daily-order-card-heading,.daily-order-card-footer,.daily-order-tags,.daily-order-actions{display:flex;align-items:center;gap:8px}
+.daily-order-card-heading,.daily-order-card-footer{justify-content:space-between}
+.daily-customer-button{display:grid;min-width:0;gap:3px;padding:0;border:0;background:transparent;text-align:left}
+.daily-customer-button b{overflow:hidden;color:#3f463b;font-size:13px;text-overflow:ellipsis;white-space:nowrap}
+.daily-customer-button span{color:#8a8f84;font-size:10px}
+.daily-order-items{display:grid;gap:6px;margin:0;padding:0;list-style:none}
+.daily-order-items li{display:flex;justify-content:space-between;gap:8px;color:#686f63;font-size:11px}
+.daily-order-items li b{flex:none;color:#46543f;font-weight:650}
+.daily-order-card>.order-note-preview{font-size:10px}
+.daily-order-card-footer{align-items:flex-end;padding-top:9px;border-top:1px solid #f0efe9}
+.daily-order-tags{flex-wrap:wrap;color:#82887d;font-size:10px}
+.daily-order-tags>span{display:inline-flex;align-items:center;gap:4px}
+.daily-order-actions{flex:none}
+.daily-order-actions>b{color:#50584a;font-size:11px}
+.daily-order-actions>button{display:grid;width:27px;height:27px;place-items:center;border:1px solid #ecebe4;border-radius:8px;background:#fff;color:#81877c}
+.recipe-day-controls{display:grid;grid-template-columns:repeat(2,minmax(180px,1fr));gap:13px;margin:18px 0}
+.recipe-day-controls label{display:grid;gap:6px;color:#646b60;font-size:11px;font-weight:600}
+.recipe-day-controls input,.recipe-day-controls select{width:100%;padding:10px 11px;border:1px solid #e6e6de;border-radius:9px;background:#fff;color:#40463d;font-size:12px}
+.recipe-day-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:15px}
+.recipe-day-summary>div{display:grid;gap:7px;padding:14px;border:1px solid #ecebe3;border-radius:13px;background:#fff}
+.recipe-day-summary span{overflow:hidden;color:#858b80;font-size:10px;text-overflow:ellipsis;white-space:nowrap}
+.recipe-day-summary b{color:#3f4e3b;font-size:19px}
+.recipe-day-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}
+.recipe-day-card{display:flex;align-items:center;gap:11px;padding:15px;border:1px solid #ecebe3;border-radius:14px;background:#fff}
+.recipe-day-card>div{min-width:0;flex:1}
+.recipe-day-card>div>span{color:#989d93;font-size:8px;font-weight:700;letter-spacing:.06em}
+.recipe-day-card h2{overflow:hidden;margin:5px 0 0;color:#424a3e;font-size:13px;text-overflow:ellipsis}
+.recipe-day-card>strong{color:#506b47;font-size:24px;white-space:nowrap}
+.recipe-day-card>strong small{margin-left:3px;color:#858b80;font-size:10px}
+.recipe-day-orders{margin-top:16px}
+.recipe-day-order{display:grid;gap:4px;padding:11px 0;border-bottom:1px solid #f0efe9}
+.recipe-day-order b{color:#50584a;font-size:11px}
+.recipe-day-order span{color:#858b80;font-size:10px;line-height:1.5}
 
 @media(max-width:900px){
   .store-movement-form{grid-template-columns:1fr 1fr}
@@ -154,4 +198,10 @@
   .store-quick-ingredient{grid-template-columns:1fr}
   .store-quick-ingredient .section-heading,.store-inline-error{grid-column:auto}
   .store-table th,.store-table td{padding:9px 7px}
+  .daily-order-day{padding:13px}
+  .daily-order-cards{grid-template-columns:1fr}
+  .recipe-day-controls{grid-template-columns:1fr}
+  .recipe-day-summary{grid-template-columns:1fr 1fr}
+  .recipe-day-summary>div:last-child{grid-column:1/-1}
+  .recipe-day-grid{grid-template-columns:1fr}
 }

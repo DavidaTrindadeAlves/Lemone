@@ -19,13 +19,14 @@ const NAV: { label: ViewName; icon: LucideIcon }[] = [
   { label: "Encomendas", icon: ClipboardList },
   { label: "Calendário", icon: CalendarDays },
   { label: "Produção", icon: CakeSlice },
+  { label: "Receitas do dia", icon: BookOpen },
   { label: "Cardápio", icon: Package },
   { label: "Receitas", icon: BookOpen },
   { label: "Ingredientes", icon: Coffee },
   { label: "Estoque", icon: Boxes },
   { label: "Financeiro", icon: CircleDollarSign },
 ];
-const MOBILE_NAV = NAV.filter(({ label }) => ["Início", "Encomendas", "Calendário", "Produção", "Financeiro"].includes(label));
+const MOBILE_NAV = NAV.filter(({ label }) => ["Início", "Encomendas", "Produção", "Receitas do dia", "Financeiro"].includes(label));
 const STATUS: Record<ProductionStatus, string> = {
   to_do: "A fazer", in_progress: "Em produção", ready: "Pronto", delivered: "Entregue", cancelled: "Cancelado",
 };
@@ -160,6 +161,10 @@ export default function App() {
       setError(friendlyError(catalogError));
     }
   }, [getToken]);
+
+  useEffect(() => {
+    if (isSignedIn && view === "Receitas do dia") void loadCatalog();
+  }, [isSignedIn, loadCatalog, view]);
 
   useEffect(() => {
     const email = user?.primaryEmailAddress?.emailAddress;
@@ -382,6 +387,7 @@ export default function App() {
           {view === "Encomendas" && <OrdersView orders={filteredOrders} query={query} setQuery={setQuery} paymentFilter={paymentFilter} setPaymentFilter={setPaymentFilter} productionFilter={productionFilter} setProductionFilter={setProductionFilter} reviewOrders={reviewOrders} unconfirmedOrders={unconfirmedOrders} onNew={openNew} onEdit={openEdit} onStatus={changeProduction} onCancel={cancelOrder} onDelete={(order) => { setActiveOrder(order); setModal("delete"); }} />}
           {view === "Calendário" && <CalendarView orders={orders} month={month} setMonth={setMonth} selectedDate={selectedDate} setSelectedDate={setSelectedDate} onEdit={openEdit} />}
           {view === "Produção" && <ProductionView orders={activeOrders} onStatus={changeProduction} />}
+          {view === "Receitas do dia" && <RecipeDayView orders={activeOrders} products={catalogProducts} />}
           {(["Cardápio", "Receitas", "Ingredientes", "Estoque"] as StoreViewName[]).includes(view as StoreViewName) && <StoreManagement key={view} view={view as StoreViewName} getToken={getToken} onError={setError} onNotify={notify} />}
           {view === "Financeiro" && <FinanceView orders={orders} sold={sold} received={received} unpaid={unpaid} onEdit={openEdit} />}
         </div>
@@ -453,11 +459,66 @@ interface OrdersViewProps {
 function OrdersView(props: OrdersViewProps) {
   const { orders, query, setQuery, paymentFilter, setPaymentFilter, productionFilter, setProductionFilter, reviewOrders, unconfirmedOrders, onNew, onEdit, onStatus, onCancel, onDelete } = props;
   const [showReview, setShowReview] = useState(false);
-  return <><PageHeading eyebrow="TUDO EM UM SÓ LUGAR" title="Encomendas" detail="Organize cada pedido do primeiro contato até a entrega." action={<button className="primary-button" onClick={onNew}><Plus size={18} /> Nova encomenda</button>} />
+  const visibleOrders = showReview ? reviewOrders : orders;
+  const groupedOrders = visibleOrders.reduce<Record<string, Order[]>>((groups, order) => {
+    const date = order.delivery_date ?? "sem-data";
+    (groups[date] ??= []).push(order);
+    return groups;
+  }, {});
+  const dates = Object.keys(groupedOrders).sort((a, b) => a === "sem-data" ? 1 : b === "sem-data" ? -1 : a.localeCompare(b));
+  return <><PageHeading eyebrow="TUDO EM UM SÓ LUGAR" title="Pedidos por dia" detail="Veja cada encomenda em cartões agrupados pela data de entrega." action={<button className="primary-button" onClick={onNew}><Plus size={18} /> Nova encomenda</button>} />
     <div className="attention-row"><button className={`attention-card ${showReview ? "attention-active" : ""}`} onClick={() => setShowReview((value) => !value)}><span className="attention-icon"><Sparkles size={18} /></span><span><b>Conferir informações</b><small>{reviewOrders.length} encomendas</small></span><ArrowRight size={16} /></button><button className="attention-card" onClick={() => setShowReview(false)}><span className="attention-icon cream-icon"><CalendarDays size={18} /></span><span><b>Datas a confirmar</b><small>{unconfirmedOrders.length} encomendas</small></span><ArrowRight size={16} /></button></div>
     <div className="filter-toolbar"><label className="search-box"><Search size={18} /><input placeholder="Buscar por cliente ou produto..." value={query} onChange={(event) => setQuery(event.target.value)} /><kbd>⌘ K</kbd></label><div className="filter-select"><Filter size={15} /><select value={paymentFilter} onChange={(event) => setPaymentFilter(event.target.value)}><option value="all">Todos os pagamentos</option>{Object.entries(PAYMENT).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select><ChevronDown size={14} /></div><div className="filter-select"><select value={productionFilter} onChange={(event) => setProductionFilter(event.target.value)}><option value="all">Toda a produção</option>{Object.entries(STATUS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select><ChevronDown size={14} /></div></div>
     <div className="table-heading"><div><span className="eyebrow">{showReview ? "REVISÃO NECESSÁRIA" : "ACOMPANHAMENTO DE PEDIDOS"}</span><h2>{showReview ? "Conferir informações" : "Todas as encomendas"} <span className="heading-count">{showReview ? reviewOrders.length : orders.length}</span></h2></div><button className="soft-button" onClick={() => { setQuery(""); setPaymentFilter("all"); setProductionFilter("all"); setShowReview(false); }}>Limpar filtros <X size={15} /></button></div>
-    {(showReview ? reviewOrders : orders).length ? <div className="orders-table-wrap"><table className="orders-table"><thead><tr><th>CLIENTE / PRODUTO</th><th>DATA DE ENTREGA</th><th>PAGAMENTO</th><th>PRODUÇÃO</th><th>VALOR</th><th></th></tr></thead><tbody>{(showReview ? reviewOrders : orders).map((order) => <tr key={order.id}><td><button className="customer-cell" onClick={() => onEdit(order)}><b>{order.customer_name || "Cliente sem nome"}</b><span>{orderItems(order) || "Produtos a informar"}</span><OrderNotePreview notes={order.notes} />{order.creator_name && <small>Criado por {order.creator_name}</small>}{showReview && <span className="problem-flags">{orderProblems(order).map((problem) => <i key={problem}>{problem}</i>)}</span>}</button></td><td><span className="date-cell">{dateLabel(order.delivery_date)}{order.delivery_time && ` · ${order.delivery_time.slice(0, 5)}`}{order.delivery_period && ` · ${order.delivery_period}`}{order.needs_confirmation && <small className="needs-check">Confirmar data</small>}</span></td><td><span className={`status-pill ${paymentTone(order.payment_status)}`}>{PAYMENT[order.payment_status]}</span></td><td><select className={`table-status status-${order.production_status}`} value={order.production_status} onChange={(event) => void onStatus(order, event.target.value as ProductionStatus)}>{Object.entries(STATUS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></td><td className="amount-cell">{money(order.total_amount)}</td><td><div className="row-actions"><button title="Duplicar encomenda" onClick={() => onEdit(order, true)}><Copy size={15} /></button><button title="Cancelar encomenda" onClick={() => void onCancel(order)}><X size={15} /></button><button title="Excluir encomenda" onClick={() => onDelete(order)}><Trash2 size={15} /></button></div></td></tr>)}</tbody></table></div> : <EmptyState icon={ShoppingBag} title="Nenhuma encomenda encontrada" detail="Tente mudar os filtros ou cadastre uma nova encomenda." />}
+    {visibleOrders.length ? <div className="daily-order-groups">{dates.map((date) => {
+      const dayOrders = groupedOrders[date];
+      const productTotals = dayOrders.flatMap((order) => order.items).reduce<Record<string, number>>((totals, item) => {
+        const name = item.product_name || "Produto a informar";
+        totals[name] = (totals[name] ?? 0) + item.quantity;
+        return totals;
+      }, {});
+      return <section className="daily-order-day" key={date}>
+        <header className="daily-order-day-heading"><div className="daily-order-date-icon"><CalendarDays size={18} /></div><div><span className="eyebrow">{date === "sem-data" ? "DATA A CONFIRMAR" : dateLabel(date, { weekday: "long" })}</span><h3>{date === "sem-data" ? "Sem data de entrega" : dateLabel(date, { day: "numeric", month: "long", year: "numeric" })}</h3></div><span className="heading-count">{dayOrders.length} pedido(s)</span></header>
+        <div className="daily-product-totals">{Object.entries(productTotals).map(([name, count]) => <span key={name}><b>{count}×</b> {name}</span>)}</div>
+        <div className="daily-order-cards">{dayOrders.map((order) => <article className="daily-order-card" key={order.id}>
+          <div className="daily-order-card-heading"><button className="daily-customer-button" onClick={() => onEdit(order)}><b>{order.customer_name || "Cliente sem nome"}</b>{order.customer_phone && <span>{order.customer_phone}</span>}</button><span className={`status-pill ${paymentTone(order.payment_status)}`}>{PAYMENT[order.payment_status]}</span></div>
+          <ul className="daily-order-items">{order.items.map((item, index) => <li key={item.id ?? `${item.product_name}-${index}`}><span>{item.product_name || "Produto a informar"}</span><b>{item.quantity} un.</b></li>)}</ul>
+          {order.notes && <OrderNotePreview notes={order.notes} />}
+          {showReview && <div className="problem-flags">{orderProblems(order).map((problem) => <i key={problem}>{problem}</i>)}</div>}
+          <footer className="daily-order-card-footer"><div className="daily-order-tags">{order.delivery_time && <span><Clock3 size={13} />{order.delivery_time.slice(0, 5)}</span>}{order.delivery_period && <span>{order.delivery_period}</span>}{order.needs_confirmation && <span>Confirmar data</span>}<select className={`table-status status-${order.production_status}`} aria-label={`Produção de ${order.customer_name || "cliente sem nome"}`} value={order.production_status} onChange={(event) => void onStatus(order, event.target.value as ProductionStatus)}>{Object.entries(STATUS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></div><div className="daily-order-actions"><b>{money(order.total_amount)}</b><button title="Duplicar encomenda" aria-label="Duplicar encomenda" onClick={() => onEdit(order, true)}><Copy size={15} /></button><button title="Cancelar encomenda" aria-label="Cancelar encomenda" onClick={() => void onCancel(order)}><X size={15} /></button><button title="Excluir encomenda" aria-label="Excluir encomenda" onClick={() => onDelete(order)}><Trash2 size={15} /></button></div></footer>
+        </article>)}</div>
+      </section>;
+    })}</div> : <EmptyState icon={ShoppingBag} title="Nenhuma encomenda encontrada" detail="Tente mudar os filtros ou cadastre uma nova encomenda." />}
+  </>;
+}
+
+function RecipeDayView({ orders, products }: { orders: Order[]; products: StoreProduct[] }) {
+  const [selectedDate, setSelectedDate] = useState(today);
+  const [selectedRecipe, setSelectedRecipe] = useState("");
+  const recipes = Array.from(new Set([
+    ...products.map((product) => product.name),
+    ...orders.flatMap((order) => order.items.map((item) => item.product_name)),
+  ].filter(Boolean))).sort((a, b) => a.localeCompare(b, "pt-BR"));
+  const dayOrders = orders.filter((order) => order.delivery_date === selectedDate);
+  const recipeTotals = dayOrders.flatMap((order) => order.items).reduce<Record<string, number>>((totals, item) => {
+    const recipe = item.product_name || "Produto a informar";
+    totals[recipe] = (totals[recipe] ?? 0) + item.quantity;
+    return totals;
+  }, {});
+  const displayedRecipes = Object.entries(recipeTotals)
+    .filter(([recipe]) => !selectedRecipe || recipe === selectedRecipe)
+    .sort(([a], [b]) => a.localeCompare(b, "pt-BR"));
+  const totalQuantity = displayedRecipes.reduce((total, [, quantity]) => total + quantity, 0);
+
+  return <>
+    <PageHeading eyebrow="PLANEJAMENTO DA PRODUÇÃO" title="Receitas do dia" detail="Consulte quantas unidades de cada receita estão encomendadas para uma data." />
+    <section className="panel recipe-day-controls">
+      <label>Dia da entrega<input type="date" value={selectedDate} onChange={(event) => setSelectedDate(event.target.value)} /></label>
+      <label>Receita<select value={selectedRecipe} onChange={(event) => setSelectedRecipe(event.target.value)}><option value="">Todas as receitas</option>{recipes.map((recipe) => <option key={recipe} value={recipe}>{recipe}</option>)}</select></label>
+    </section>
+    <div className="recipe-day-summary"><div><span>Pedidos do dia</span><b>{dayOrders.length}</b></div><div><span>{selectedRecipe || "Receitas diferentes"}</span><b>{totalQuantity} un.</b></div><div><span>Tipos de receita</span><b>{displayedRecipes.length}</b></div></div>
+    {displayedRecipes.length ? <section className="recipe-day-grid">{displayedRecipes.map(([recipe, quantity]) => <article className="recipe-day-card" key={recipe}><span className="recipe-day-icon"><CakeSlice size={18} /></span><div><span>ENCOMENDADO NO DIA</span><h2>{recipe}</h2></div><strong>{quantity}<small>un.</small></strong></article>)}</section> : <EmptyState icon={CakeSlice} title="Nenhuma receita para esta data" detail="Quando houver encomendas ativas para o dia escolhido, os totais aparecerão aqui." />}
+    {dayOrders.length > 0 && <section className="panel recipe-day-orders"><div className="section-heading"><div><span className="eyebrow">PEDIDOS INCLUÍDOS</span><h2>Encomendas de {dateLabel(selectedDate, { day: "numeric", month: "long" })}</h2></div></div>{dayOrders.map((order) => <div className="recipe-day-order" key={order.id}><b>{order.customer_name || "Cliente sem nome"}</b><span>{order.items.map((item) => `${item.quantity} × ${item.product_name}`).join(" · ")}</span></div>)}</section>}
   </>;
 }
 

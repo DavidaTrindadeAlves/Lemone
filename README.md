@@ -127,7 +127,7 @@ git push
 - Login Clerk com acesso aos pedidos restrito a duas contas autorizadas no servidor.
 - API Vercel com validação dos tokens, validação de payload e consultas parametrizadas ao Neon.
 - Criação e edição transacionais de encomendas, produtos e pagamentos parciais.
-- Dashboard, busca, filtros de pagamento/produção, calendário, produção agrupada, histórico e resumo financeiro.
+- Dashboard, busca, filtros de pagamento/produção, pedidos em cartões agrupados por data, calendário, produção agrupada, resumo de quantidades por receita e dia, histórico e resumo financeiro.
 - Duplicação, cancelamento e exclusão com confirmação.
 - Cardápio com cadastro, edição, preço, imagem por URL e ativação de produtos; nomes escolhidos do catálogo são vinculados às linhas das encomendas.
 - Receitas dinâmicas com ingredientes, rendimento pendente, versões, duplicação e arquivamento/restauração.
